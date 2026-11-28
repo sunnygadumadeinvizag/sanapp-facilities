@@ -60,6 +60,16 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+@layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--border);
+  }
+}
+
 h1,
 h2,
 h3,
