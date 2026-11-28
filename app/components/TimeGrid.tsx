@@ -962,6 +962,9 @@ export function TimeGrid({
             <span className="inline-block h-3 w-3 rounded-sm border border-dashed border-amber-500 bg-amber-500/20" />
             Awaiting approval — held, not confirmed
           </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-3 w-3 rounded-sm border border-border fb-past" /> Past / unavailable
+          </span>
         </p>
         <div className="flex flex-wrap items-center gap-1 pb-0.5 min-w-0">
           <span className="text-[11px] text-muted-foreground mr-1 hidden sm:inline">Zoom:</span>
@@ -1032,24 +1035,38 @@ export function TimeGrid({
       })()}
 
       <div ref={scrollerRef} className="overflow-auto rounded-lg border bg-card fb-scroller" style={{ maxHeight: maxHeight ?? "52vh", minWidth: 0, width: "100%", maxWidth: "100%" }}>
-        {/* Day header (sticky) — today is bold */}
+        {/* Day header (sticky) — today is bold, past days are clearly muted */}
         <div className="sticky top-0 z-20 flex bg-card border-b min-w-max">
           <div style={{ width: GUTTER_W }} className="shrink-0" />
-          {days.map((d) => (
-            <div
-              key={d}
-              style={{ width: colW }}
-              className={`shrink-0 px-2 py-1.5 text-center border-r select-none ${
-                d === todayKey ? "text-primary font-bold bg-primary/5" : "text-muted-foreground"
-              }`}
-            >
-              <div className="text-xs font-medium">
-                {dayName(d)}
-                {d === todayKey && <span className="ml-1 text-[9px] font-bold uppercase tracking-wide">Today</span>}
+          {days.map((d) => {
+            const isPastDay = d < todayKey;
+            const isToday = d === todayKey;
+            return (
+              <div
+                key={d}
+                style={{ width: colW }}
+                title={isPastDay ? "Past date — cannot be booked" : undefined}
+                className={`shrink-0 px-2 py-1.5 text-center border-r select-none ${
+                  isToday
+                    ? "text-primary font-bold bg-primary/5"
+                    : isPastDay
+                    ? "fb-header-past cursor-not-allowed"
+                    : "text-foreground bg-card"
+                }`}
+              >
+                <div className="text-xs font-medium">
+                  {dayName(d)}
+                  {isToday && <span className="ml-1 text-[9px] font-bold uppercase tracking-wide">Today</span>}
+                  {isPastDay && (
+                    <span className="ml-1 rounded border border-border/60 bg-background/70 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide">
+                      Past
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px]">{fmtDay(d)}</div>
               </div>
-              <div className="text-[10px]">{fmtDay(d)}</div>
-            </div>
-          ))}
+            );
+          })}
         </div>
         <div className="flex min-w-max">
           {/* Time gutter */}
@@ -1077,51 +1094,73 @@ export function TimeGrid({
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerCancel}
           >
-            {days.map((d) => (
-              <div key={d} className="shrink-0 relative border-r" style={{ width: colW, height: colHeight }}>
-                {/* grid lines at the zoom's mark interval */}
-                {marks.map((m) => (
-                  <div
-                    key={m}
-                    className="absolute left-0 right-0 border-t pointer-events-none"
-                    style={{
-                      top: (m / (24 * 60)) * colHeight,
-                      borderColor: m % 60 === 0 ? "var(--iipe-border)" : "rgba(0,0,0,0.04)",
-                    }}
-                  />
-                ))}
-                {/* Outside this day's bookable hours — shaded, never selectable. */}
-                {hoursOf(d).open > 0 && (
-                  <div
-                    className="absolute left-0 right-0 top-0 pointer-events-none border-b border-dashed fb-unavailable"
-                    style={{ height: (hoursOf(d).open / (24 * 60)) * colHeight }}
-                  />
-                )}
-                {hoursOf(d).close < 24 * 60 && (
-                  <div
-                    className="absolute left-0 right-0 bottom-0 pointer-events-none border-t border-dashed fb-unavailable"
-                    style={{ height: ((24 * 60 - hoursOf(d).close) / (24 * 60)) * colHeight }}
-                  />
-                )}
-                {/* A day the facility is closed on: the whole column is out of play. */}
-                {closedDays.includes(d) && (
-                  <div className="absolute inset-0 pointer-events-none fb-closed flex items-start justify-center pt-3">
-                    <span className="rounded border bg-background px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                      Closed
-                    </span>
-                  </div>
-                )}
+            {days.map((d) => {
+              const isPastDay = d < todayKey;
+              const isClosedDay = closedDays.includes(d);
+              return (
+                <div
+                  key={d}
+                  className={`shrink-0 relative border-r ${
+                    isPastDay || isClosedDay ? "cursor-not-allowed" : "cursor-crosshair"
+                  }`}
+                  style={{ width: colW, height: colHeight }}
+                >
+                  {/* grid lines at the zoom's mark interval */}
+                  {marks.map((m) => (
+                    <div
+                      key={m}
+                      className="absolute left-0 right-0 border-t pointer-events-none"
+                      style={{
+                        top: (m / (24 * 60)) * colHeight,
+                        borderColor: m % 60 === 0 ? "var(--iipe-border)" : "rgba(0,0,0,0.04)",
+                      }}
+                    />
+                  ))}
+                  {/* Entire past day column — shaded/hatched so users immediately see it cannot be booked */}
+                  {isPastDay && !isClosedDay && (
+                    <div className="absolute inset-0 z-[2] pointer-events-none fb-past" aria-hidden="true" />
+                  )}
+                  {/* Elapsed hours on today — shaded/hatched up to the current time marker */}
+                  {d === todayKey && nowMin > 0 && !isClosedDay && (
+                    <div
+                      className="absolute left-0 right-0 top-0 z-[2] fb-past cursor-not-allowed"
+                      style={{ height: (nowMin / (24 * 60)) * colHeight, touchAction: "pan-x pan-y" }}
+                      title="Past time — cannot be booked"
+                    />
+                  )}
+                  {/* Outside this day's bookable hours — shaded, never selectable. */}
+                  {hoursOf(d).open > 0 && (
+                    <div
+                      className="absolute left-0 right-0 top-0 pointer-events-none border-b border-dashed fb-unavailable"
+                      style={{ height: (hoursOf(d).open / (24 * 60)) * colHeight }}
+                    />
+                  )}
+                  {hoursOf(d).close < 24 * 60 && (
+                    <div
+                      className="absolute left-0 right-0 bottom-0 pointer-events-none border-t border-dashed fb-unavailable"
+                      style={{ height: ((24 * 60 - hoursOf(d).close) / (24 * 60)) * colHeight }}
+                    />
+                  )}
+                  {/* A day the facility is closed on: the whole column is out of play. */}
+                  {isClosedDay && (
+                    <div className="absolute inset-0 pointer-events-none fb-closed flex items-start justify-center pt-3">
+                      <span className="rounded border bg-background px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                        Closed
+                      </span>
+                    </div>
+                  )}
 
-                {/* Current time marker on today's column */}
-                {d === todayKey && nowMin < 24 * 60 && (
-                  <div
-                    className="fb-now"
-                    title={`Now: ${fmtMin(nowMin)} IST`}
-                    style={{ top: (nowMin / (24 * 60)) * colHeight - 1 }}
-                  />
-                )}
-              </div>
-            ))}
+                  {/* Current time marker on today's column */}
+                  {d === todayKey && nowMin < 24 * 60 && (
+                    <div
+                      className="fb-now"
+                      title={`Now: ${fmtMin(nowMin)} IST`}
+                      style={{ top: (nowMin / (24 * 60)) * colHeight - 1 }}
+                    />
+                  )}
+                </div>
+              );
+            })}
 
             {/* Booked overlays */}
             {bookedFragments.map((f) => {
@@ -1130,6 +1169,7 @@ export function TimeGrid({
               const isMultiDay = b.startDate !== b.endDate;
               const heightPx = Math.max(16, ((f.bottomMin - f.topMin) / (24 * 60)) * colHeight - 2);
               const isShort = heightPx < 32;
+              const isPastBooking = f.date < todayKey || (f.date === todayKey && f.bottomMin <= nowMin);
               // A request awaiting approval holds its slot but is not confirmed,
               // so it is drawn in amber and labelled as such.
               const isPending = b.status === "PENDING_APPROVAL";
@@ -1143,7 +1183,7 @@ export function TimeGrid({
                   key={f.id + f.date}
                   className={`fb-booked pointer-events-auto hover:brightness-90 transition-all shadow-xs${
                     isPending ? " fb-booked-pending" : ""
-                  }`}
+                  }${isPastBooking ? " opacity-75 hover:opacity-100" : ""}`}
                   role="button"
                   tabIndex={0}
                   onPointerDown={(e) => {
