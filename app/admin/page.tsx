@@ -1,4 +1,6 @@
 import { cookies } from "next/headers";
+import { apiPath } from "sanapp-common-ui";
+import { ArrowRight, Building2, CalendarCheck, CalendarClock, DoorOpen, Users } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { verifyAppSession } from "@/lib/session";
 import { isAdminSession } from "@/lib/auth";
@@ -9,13 +11,30 @@ import { Card, CardContent } from "@/components/ui/card";
 
 export const dynamic = "force-dynamic";
 
-function Stat({ label, value, hint }: { label: string; value: number | string; hint?: string }) {
+function Stat({
+  label,
+  value,
+  hint,
+  icon,
+}: {
+  label: string;
+  value: number | string;
+  hint?: string;
+  icon: React.ReactNode;
+}) {
   return (
-    <Card>
-      <CardContent className="p-5">
-        <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
-        <div className="mt-1 text-2xl font-bold">{value}</div>
-        {hint && <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div>}
+    <Card className="rounded-xl">
+      <CardContent className="flex items-start justify-between gap-3 p-5">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {label}
+          </div>
+          <div className="mt-1.5 text-2xl font-bold tabular-nums text-foreground">{value}</div>
+          {hint && <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div>}
+        </div>
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-primary">
+          {icon}
+        </div>
       </CardContent>
     </Card>
   );
@@ -31,11 +50,14 @@ function PageCard({
   href: string;
 }) {
   return (
-    <a href={href} className="block">
-      <Card className="transition-colors hover:border-primary/60">
-        <CardContent className="p-5">
-          <div className="font-semibold text-primary">{title} →</div>
-          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+    <a href={apiPath(href)} className="group block no-underline">
+      <Card className="h-full rounded-xl transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-md">
+        <CardContent className="flex h-full flex-col p-5">
+          <div className="flex items-center justify-between gap-2 font-semibold text-primary">
+            <span>{title}</span>
+            <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+          </div>
+          <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>
         </CardContent>
       </Card>
     </a>
@@ -55,7 +77,7 @@ export default async function AdminOverviewPage() {
     return (
       <AppShell me={me} active="admin">
         <h1 className="iipe-page-title">App Administration</h1>
-        <Card className="p-6">
+        <Card className="rounded-xl p-6">
           <h2 className="text-lg font-semibold">Administrator access required</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             Only an app administrator can manage buildings, facilities, POCs and bookings.
@@ -86,14 +108,19 @@ export default async function AdminOverviewPage() {
       </p>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Stat label="Buildings" value={buildingCount} hint="active" />
-        <Stat label="Facilities" value={facilityCount} hint="active" />
-        <Stat label="POC assignments" value={buildingPocCount + facilityPocCount} hint={`${buildingPocCount} building · ${facilityPocCount} facility`} />
-        <Stat label="Bookings today" value={bookingsToday} hint="confirmed slots starting today" />
-        <Stat label="Upcoming bookings" value={upcoming} hint="confirmed from today onwards" />
+        <Stat label="Buildings" value={buildingCount} hint="active" icon={<Building2 className="h-5 w-5" />} />
+        <Stat label="Facilities" value={facilityCount} hint="active" icon={<DoorOpen className="h-5 w-5" />} />
+        <Stat
+          label="POC assignments"
+          value={buildingPocCount + facilityPocCount}
+          hint={`${buildingPocCount} building · ${facilityPocCount} facility`}
+          icon={<Users className="h-5 w-5" />}
+        />
+        <Stat label="Bookings today" value={bookingsToday} hint="confirmed slots starting today" icon={<CalendarCheck className="h-5 w-5" />} />
+        <Stat label="Upcoming bookings" value={upcoming} hint="confirmed from today onwards" icon={<CalendarClock className="h-5 w-5" />} />
       </div>
 
-      <h2 className="mt-8 text-lg font-semibold">Manage</h2>
+      <h2 className="mt-8 mb-3 text-lg font-semibold">Manage</h2>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <PageCard
           title="Buildings & POCs"
@@ -117,7 +144,7 @@ export default async function AdminOverviewPage() {
         />
       </div>
 
-      <h2 className="mt-8 text-lg font-semibold">App administrators</h2>
+      <h2 className="mt-8 mb-3 text-lg font-semibold">App administrators</h2>
       <AdminsCard />
     </AppShell>
   );

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { cookies } from "next/headers";
 import { Breadcrumb, apiPath } from "sanapp-common-ui";
+import { CalendarPlus, Clock, Users } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { verifyAppSession } from "@/lib/session";
 import { AppShell } from "../../components/AppShell";
@@ -8,7 +9,7 @@ import type { SlotItem } from "../../components/BookingClient";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { istDateKey, istMinute, SLOT_MAX_MINUTES, fmtMin } from "@/lib/ist";
+import { istDateKey, istMinute, fmtMin } from "@/lib/ist";
 import { capLabel } from "@/lib/limits";
 import { primaryRoleLabel } from "@/lib/labels";
 
@@ -24,7 +25,6 @@ export default async function BuildingPage({
   const session = store.get("app4_session")?.value ?? "";
   const me = await verifyAppSession(session);
   if (!me) {
-    // The proxy normally handles this; guard here too for direct hits.
     return <p className="iipe-container">Session not found.</p>;
   }
 
@@ -53,19 +53,16 @@ export default async function BuildingPage({
     notFound();
   }
 
-  const today = istDateKey();
   const nowMin = istMinute();
 
   return (
     <AppShell me={me} active="home">
-      <div className="mb-3">
-        <Breadcrumb
-          items={[
-            { label: "Facilities", href: "/" },
-            { label: building.name },
-          ]}
-        />
-      </div>
+      <Breadcrumb
+        items={[
+          { label: "Facilities", href: "/" },
+          { label: building.name },
+        ]}
+      />
 
       <h1 className="iipe-page-title">{building.name}</h1>
       <p className="iipe-page-sub">
@@ -75,7 +72,9 @@ export default async function BuildingPage({
       </p>
 
       {building.facilities.length === 0 ? (
-        <Card className="p-6 text-muted-foreground">No facilities have been added to this building yet.</Card>
+        <Card className="rounded-xl p-8 text-center text-muted-foreground">
+          No facilities have been added to this building yet.
+        </Card>
       ) : (
         <div className="grid gap-4">
           {building.facilities.map((f) => {
@@ -88,44 +87,60 @@ export default async function BuildingPage({
               bookerName: b.user.name,
               forName: b.forUser?.name ?? null,
             }));
+            const maxCap = f.maxMinutes ?? building.maxMinutes;
             return (
-              <Card key={f.id} className="p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="text-lg font-semibold">{f.name}</h3>
-                    {f.capacity ? (
-                      <p className="text-xs text-muted-foreground">Capacity: {f.capacity}</p>
-                    ) : null}
+              <Card
+                key={f.id}
+                className="rounded-xl p-5 transition-shadow hover:shadow-md"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h3 className="text-lg font-semibold text-foreground">{f.name}</h3>
+                      {f.allowedRoles.length > 0 ? (
+                        <Badge variant="secondary" className="whitespace-normal">
+                          {f.allowedRoles.map((r) => primaryRoleLabel(r)).join(" · ")}
+                        </Badge>
+                      ) : (
+                        <Badge className="bg-accent text-primary border border-primary/20">
+                          Open to all
+                        </Badge>
+                      )}
+                    </div>
                     {f.description && (
-                      <p className="mt-1 text-sm text-muted-foreground">{f.description}</p>
+                      <p className="mt-1.5 text-sm text-muted-foreground">{f.description}</p>
                     )}
-                    {(f.maxMinutes ?? building.maxMinutes) !== null && (f.maxMinutes ?? building.maxMinutes)! > 0 && (
-                      <p className="mt-1 text-xs font-medium text-primary">
-                        Max {capLabel(f.maxMinutes ?? building.maxMinutes)} per booking
-                      </p>
-                    )}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                      {f.capacity ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Users className="h-3.5 w-3.5 text-primary" />
+                          Capacity: <strong className="text-foreground">{f.capacity}</strong>
+                        </span>
+                      ) : null}
+                      {maxCap !== null && maxCap > 0 && (
+                        <span className="inline-flex items-center gap-1.5 font-medium text-primary">
+                          <Clock className="h-3.5 w-3.5" />
+                          Max {capLabel(maxCap)} per booking
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex flex-col items-end gap-2">
-                    {f.allowedRoles.length > 0 ? (
-                      <Badge variant="secondary" className="whitespace-normal text-right">
-                        {f.allowedRoles.map((r) => primaryRoleLabel(r)).join(" · ")}
-                      </Badge>
-                    ) : (
-                      <Badge>Open to all</Badge>
-                    )}
-                    <Button size="sm" asChild>
-                      <a href={apiPath(`/bookings/${f.id}`)}>Book a slot</a>
-                    </Button>
-                  </div>
+                  <Button size="sm" asChild className="shrink-0 rounded-lg">
+                    <a href={apiPath(`/bookings/${f.id}`)}>
+                      <CalendarPlus className="h-4 w-4" />
+                      Book a slot
+                    </a>
+                  </Button>
                 </div>
+
                 {slots.length > 0 && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-muted-foreground">Today:</span>
+                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
+                    <span className="text-xs font-medium text-muted-foreground">Today:</span>
                     {slots.map((s) => (
                       <Badge
                         key={s.id}
                         variant="outline"
-                        className="gap-1 text-red-700 border-red-300 bg-red-50"
+                        className="gap-1 border-red-200 bg-red-50 text-red-700"
                         title={s.forName ? `Blocked for ${s.forName}` : undefined}
                       >
                         {fmtMin(s.startMin)}–{fmtMin(s.endMin)} IST · {s.forName ?? s.bookerName}
@@ -139,7 +154,7 @@ export default async function BuildingPage({
         </div>
       )}
 
-      <p className="mt-4 text-xs text-muted-foreground">
+      <p className="mt-5 text-xs text-muted-foreground">
         Open a facility to book — the calendar shows 7 days at a time. Drag to select a slot and
         release to add it, including overnight and multi-day blocks. All times are IST (server time).
         Current IST time:{" "}
