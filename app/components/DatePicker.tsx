@@ -30,6 +30,7 @@ export function formatYmd(date: Date): string {
  * matching the apps' IST date-string convention.
  */
 export function DatePicker({
+  id,
   value,
   onChange,
   placeholder = "Pick a date",
@@ -37,6 +38,7 @@ export function DatePicker({
   clearable,
   className,
 }: {
+  id?: string;
   value: string;
   onChange: (ymd: string) => void;
   placeholder?: string;
@@ -50,6 +52,7 @@ export function DatePicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
+          id={id}
           type="button"
           variant="outline"
           disabled={disabled}
@@ -74,7 +77,7 @@ export function DatePicker({
               setOpen(false);
             }
           }}
-          initialFocus
+          autoFocus
         />
         {clearable && value ? (
           <div className="border-t p-1">

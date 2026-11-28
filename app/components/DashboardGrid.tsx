@@ -5,8 +5,8 @@ import { Building2, CalendarClock, ChevronLeft, ChevronRight, Download, Headphon
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "./DatePicker";
 import { MultiSearchableSelect } from "@/components/ui/multi-searchable-select";
 import { addDays, fmtMin, mondayOf } from "@/lib/ist";
 
@@ -121,24 +121,22 @@ export function DashboardGrid({
               <Label htmlFor="export-from" className="text-[11px] uppercase tracking-wide text-muted-foreground">
                 Export from
               </Label>
-              <Input
+              <DatePicker
                 id="export-from"
-                type="date"
-                className="h-8 w-[150px]"
+                className="h-8 w-[155px]"
                 value={exportFrom}
-                onChange={(e) => setExportFrom(e.target.value)}
+                onChange={setExportFrom}
               />
             </div>
             <div className="grid gap-0.5">
               <Label htmlFor="export-to" className="text-[11px] uppercase tracking-wide text-muted-foreground">
                 to
               </Label>
-              <Input
+              <DatePicker
                 id="export-to"
-                type="date"
-                className="h-8 w-[150px]"
+                className="h-8 w-[155px]"
                 value={exportTo}
-                onChange={(e) => setExportTo(e.target.value)}
+                onChange={setExportTo}
               />
             </div>
             <Button variant="outline" size="sm" asChild>

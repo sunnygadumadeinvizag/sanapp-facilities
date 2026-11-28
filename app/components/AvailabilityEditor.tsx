@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "./DatePicker";
 import { availabilityLines, minuteLabel, WEEKDAY_NAMES, windowLabel } from "@/lib/availability";
 import { capLabel } from "@/lib/limits";
 
@@ -397,12 +398,14 @@ function AvailabilityForm({ facility }: { facility: AvailabilityFacility }) {
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <div className="grid gap-1">
-              <Label className="text-xs">Add a date</Label>
-              <Input
-                type="date"
-                className="w-[170px]"
+              <Label htmlFor="avail-closed-date" className="text-xs">Add a date</Label>
+              <DatePicker
+                id="avail-closed-date"
                 value={newDate}
-                onChange={(e) => setNewDate(e.target.value)}
+                onChange={setNewDate}
+                placeholder="Pick a date"
+                clearable
+                className="h-9 w-[180px]"
               />
             </div>
             <Button type="button" variant="outline" size="sm" className="h-9" onClick={addDate}>
