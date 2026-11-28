@@ -31,11 +31,14 @@ export async function GET(request: NextRequest) {
   ssoLogout.searchParams.set("post_logout_redirect_uri", target.toString());
 
   const res = NextResponse.redirect(ssoLogout, 303);
+  res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
   res.cookies.set(SESSION_COOKIE, "", {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
     maxAge: 0,
+    expires: new Date(0),
+    secure: process.env.COOKIE_SECURE === "true",
   });
   return res;
 }

@@ -27,24 +27,36 @@ export async function proxy(request: NextRequest) {
   }
 
   const session = request.cookies.get(SESSION_COOKIE)?.value;
+  const hasSsoSession = Boolean(request.cookies.get("sso_session")?.value);
   const valid = session ? await verifyAppSession(session) : null;
-  if (!valid) {
+  if (!valid || !hasSsoSession) {
     const state = crypto.randomUUID().replaceAll("-", "");
     const authorizeUrl = buildAuthorizeUrl(state);
 
     const res = NextResponse.redirect(authorizeUrl);
+    res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    if (session) {
+      res.cookies.set(SESSION_COOKIE, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+        expires: new Date(0),
+        secure: process.env.COOKIE_SECURE === "true",
+      });
+    }
     res.cookies.set("app4_oauth_state", state, {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
-      maxAge: 300,
+      maxAge: 1800,
     });
     // Remember where the user was so the callback can send them back.
     res.cookies.set("app4_return_to", pathname + search, {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
-      maxAge: 600,
+      maxAge: 1800,
     });
     return res;
   }

@@ -14,7 +14,18 @@ export async function GET(request: NextRequest) {
 
   const storedState = request.cookies.get("app4_oauth_state")?.value;
   if (!code || !state || state !== storedState) {
-    return NextResponse.redirect(new URL(BASE_PATH + "/?error=state_mismatch", publicOrigin));
+    if (!storedState && request.cookies.get("sso_session")?.value) {
+      const existingReturn = request.cookies.get("app4_return_to")?.value ?? "/";
+      const safeRet = existingReturn.startsWith("/") && !existingReturn.startsWith("//") && !existingReturn.includes("..") ? existingReturn : "/";
+      const retryUrl = new URL(`${BASE_PATH}/api/start-oauth`, publicOrigin);
+      retryUrl.searchParams.set("returnTo", safeRet);
+      const retry = NextResponse.redirect(retryUrl);
+      retry.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+      return retry;
+    }
+    const errRes = NextResponse.redirect(new URL(BASE_PATH + "/?error=state_mismatch", publicOrigin));
+    errRes.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    return errRes;
   }
 
   try {
@@ -71,10 +82,11 @@ export async function GET(request: NextRequest) {
       returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/";
     const res = NextResponse.redirect(
       new URL(
-        safeReturn.startsWith(BASE_PATH) ? safeReturn : BASE_PATH + safeReturn,
+        safeReturn === BASE_PATH || safeReturn.startsWith(BASE_PATH + "/") ? safeReturn : BASE_PATH + safeReturn,
         publicOrigin
       )
     );
+    res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
     res.cookies.delete("app4_return_to");
     res.cookies.set("app4_session", session, {
       httpOnly: true,
