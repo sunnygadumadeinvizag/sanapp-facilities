@@ -34,11 +34,10 @@ export function labDetailsError(
   details: { supervisorUsername?: unknown; supervisorName?: unknown; department?: unknown }
 ): string | null {
   if (!isLab) return null;
-  const supervisor = String(details.supervisorUsername ?? "").trim();
   const name = String(details.supervisorName ?? "").trim();
   const department = String(details.department ?? "").trim();
-  if (!supervisor || !name) {
-    return "Choose the supervisor — the faculty member supervising this lab session — before confirming.";
+  if (!name) {
+    return "Choose the supervisor (or select Other faculty and enter the faculty name) before confirming.";
   }
   if (!department) {
     return "Choose the department this lab session belongs to before confirming.";

@@ -378,6 +378,14 @@ export function BookingClient({
   const [supervisorResults, setSupervisorResults] = useState<
     { id: string; username: string; name: string; departmentName?: string | null }[]
   >([]);
+  const [isOtherFaculty, setIsOtherFaculty] = useState(
+    Boolean(editBooking?.supervisorName && !editBooking?.supervisorUsername)
+  );
+  const [otherFacultyName, setOtherFacultyName] = useState(
+    editBooking?.supervisorName && !editBooking?.supervisorUsername ? editBooking.supervisorName : ""
+  );
+  const effectiveSupervisorUsername = isOtherFaculty ? "" : (supervisor?.username ?? "");
+  const effectiveSupervisorName = isOtherFaculty ? otherFacultyName.trim() : (supervisor?.name ?? "");
   const [department, setDepartment] = useState(editBooking?.department ?? "");
   const [departments, setDepartments] = useState<string[]>([]);
   const [purpose, setPurpose] = useState(editBooking?.purpose ?? "");
@@ -815,8 +823,8 @@ export function BookingClient({
       return "A description is required for this booking.";
     }
     const labMissing = labDetailsError(isLabFacility, {
-      supervisorUsername: supervisor?.username,
-      supervisorName: supervisor?.name,
+      supervisorUsername: effectiveSupervisorUsername,
+      supervisorName: effectiveSupervisorName,
       department: bookingDepartment,
     });
     if (labMissing) return labMissing;
@@ -868,8 +876,8 @@ export function BookingClient({
           payload.set("isPublicAttachment", isPublicAttachment ? "1" : "0");
           payload.set("needAvSupport", needAvSupport ? "1" : "0");
           if (isLabFacility) {
-            payload.set("supervisorUsername", supervisor?.username ?? "");
-            payload.set("supervisorName", supervisor?.name ?? "");
+            payload.set("supervisorUsername", effectiveSupervisorUsername);
+            payload.set("supervisorName", effectiveSupervisorName);
             payload.set("department", bookingDepartment);
             if (scholarBooker) {
               payload.set("rollNumber", scholarProfile?.rollNumber ?? "");
@@ -898,8 +906,8 @@ export function BookingClient({
                   needAvSupport,
                   ...(isLabFacility
                     ? {
-                        supervisorUsername: supervisor?.username ?? "",
-                        supervisorName: supervisor?.name ?? "",
+                        supervisorUsername: effectiveSupervisorUsername,
+                        supervisorName: effectiveSupervisorName,
                         department: bookingDepartment,
                         ...(scholarBooker
                           ? {
@@ -971,8 +979,8 @@ export function BookingClient({
       // LAB facilities: the supervisor and the department travel with every slot
       // of the submission.
       if (isLabFacility) {
-        form.set("supervisorUsername", supervisor?.username ?? "");
-        form.set("supervisorName", supervisor?.name ?? "");
+        form.set("supervisorUsername", effectiveSupervisorUsername);
+        form.set("supervisorName", effectiveSupervisorName);
         form.set("department", bookingDepartment);
         if (scholarBooker) {
           form.set("rollNumber", scholarProfile?.rollNumber ?? "");
@@ -1381,54 +1389,111 @@ export function BookingClient({
                     : "Lab session details — both are required"}
                 </div>
 
-                <div className="grid gap-1 max-w-md">
-                  <Label htmlFor="lab-supervisor">Supervisor (faculty)</Label>
-                  <Input
-                    id="lab-supervisor"
-                    value={supervisorQuery}
-                    placeholder="Search a faculty member by name or username"
-                    autoComplete="off"
-                    onChange={(e) => {
-                      setSupervisorQuery(e.target.value);
-                      setSupervisor(null);
-                      void searchSupervisors(e.target.value);
-                    }}
-                  />
-                  {supervisorResults.length > 0 && (
-                    <div className="mt-1 flex max-h-48 flex-col gap-1 overflow-y-auto rounded-md border bg-card p-1 shadow-sm">
-                      {supervisorResults.map((u) => (
-                        <Button
-                          key={u.id}
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="justify-start text-xs"
-                          onClick={() => {
-                            setSupervisor({ username: u.username, name: u.name });
-                            setSupervisorQuery(`${u.name} (@${u.username})`);
-                            setSupervisorResults([]);
-                            // The supervisor's own department is usually the one
-                            // the session belongs to, so offer it as the default.
-                            // A scholar's department comes from the registry and
-                            // is never overridden.
-                            if (u.departmentName && !scholarBooker) {
-                              setDepartment((prev) => prev || u.departmentName!);
-                            }
-                          }}
-                        >
-                          {u.name} (@{u.username})
-                          {u.departmentName ? (
-                            <span className="ml-1 text-muted-foreground">· {u.departmentName}</span>
-                          ) : null}
-                        </Button>
-                      ))}
-                    </div>
+                <div className="grid gap-1.5 max-w-md">
+                  <Label htmlFor={isOtherFaculty ? "lab-supervisor-other" : "lab-supervisor"}>
+                    Supervisor (faculty)
+                  </Label>
+                  {!isOtherFaculty ? (
+                    <>
+                      <Input
+                        id="lab-supervisor"
+                        value={supervisorQuery}
+                        placeholder="Search a faculty member by name or username"
+                        autoComplete="off"
+                        onChange={(e) => {
+                          setSupervisorQuery(e.target.value);
+                          setSupervisor(null);
+                          void searchSupervisors(e.target.value);
+                        }}
+                      />
+                      {(supervisorResults.length > 0 || (supervisorQuery.trim().length > 0 && !supervisor)) && (
+                        <div className="mt-1 flex max-h-52 flex-col gap-1 overflow-y-auto rounded-md border bg-card p-1 shadow-sm">
+                          {supervisorResults.map((u) => (
+                            <Button
+                              key={u.id}
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="justify-start text-xs"
+                              onClick={() => {
+                                setSupervisor({ username: u.username, name: u.name });
+                                setSupervisorQuery(`${u.name} (@${u.username})`);
+                                setSupervisorResults([]);
+                                // The supervisor's own department is usually the one
+                                // the session belongs to, so offer it as the default.
+                                // A scholar's department comes from the registry and
+                                // is never overridden.
+                                if (u.departmentName && !scholarBooker) {
+                                  setDepartment((prev) => prev || u.departmentName!);
+                                }
+                              }}
+                            >
+                              {u.name} (@{u.username})
+                              {u.departmentName ? (
+                                <span className="ml-1 text-muted-foreground">· {u.departmentName}</span>
+                              ) : null}
+                            </Button>
+                          ))}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="justify-start border-t pt-1.5 text-xs font-medium text-primary"
+                            onClick={() => {
+                              const typed = supervisorQuery.trim();
+                              setIsOtherFaculty(true);
+                              setSupervisor(null);
+                              setSupervisorResults([]);
+                              if (typed && !typed.includes("(@")) {
+                                setOtherFacultyName(typed);
+                              }
+                            }}
+                          >
+                            Other faculty — enter name manually
+                          </Button>
+                        </div>
+                      )}
+                      {supervisor ? (
+                        <span className="text-[11px] font-medium text-emerald-700">
+                          Supervisor: {supervisor.name} (@{supervisor.username})
+                        </span>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <Input
+                        id="lab-supervisor-other"
+                        value={otherFacultyName}
+                        placeholder="Enter faculty name (e.g. Dr. A. K. Sharma)"
+                        autoComplete="off"
+                        onChange={(e) => setOtherFacultyName(e.target.value)}
+                      />
+                      {otherFacultyName.trim() ? (
+                        <span className="text-[11px] font-medium text-emerald-700">
+                          Supervisor: {otherFacultyName.trim()} (Other faculty)
+                        </span>
+                      ) : null}
+                    </>
                   )}
-                  {supervisor ? (
-                    <span className="text-[11px] font-medium text-emerald-700">
-                      Supervisor: {supervisor.name} (@{supervisor.username})
-                    </span>
-                  ) : null}
+                  <label className="mt-1 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                    <Checkbox
+                      checked={isOtherFaculty}
+                      onCheckedChange={(v) => {
+                        const checked = v === true;
+                        setIsOtherFaculty(checked);
+                        if (checked) {
+                          setSupervisor(null);
+                          setSupervisorResults([]);
+                          if (!otherFacultyName && supervisorQuery.trim() && !supervisorQuery.includes("(@")) {
+                            setOtherFacultyName(supervisorQuery.trim());
+                          }
+                        } else {
+                          setOtherFacultyName("");
+                        }
+                      }}
+                    />
+                    Other faculty (not in list — enter name manually)
+                  </label>
                 </div>
 
                 {scholarBooker ? (

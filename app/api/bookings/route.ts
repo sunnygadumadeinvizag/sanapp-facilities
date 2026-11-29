@@ -1004,9 +1004,9 @@ export async function PATCH(request: NextRequest) {
   const labPatchDepartment =
     body.department === undefined ? undefined : cleanText(body.department, 200);
   const labPatchError = labDetailsError(facility.isLab, {
-    supervisorUsername: labPatchUsername ?? booking.supervisorUsername,
-    supervisorName: labPatchName ?? booking.supervisorName,
-    department: labPatchDepartment ?? booking.department,
+    supervisorUsername: labPatchUsername === undefined ? booking.supervisorUsername : labPatchUsername,
+    supervisorName: labPatchName === undefined ? booking.supervisorName : labPatchName,
+    department: labPatchDepartment === undefined ? booking.department : labPatchDepartment,
   });
   if (labPatchError) return bad(labPatchError);
 
