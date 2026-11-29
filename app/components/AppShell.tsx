@@ -12,6 +12,7 @@ import type { AppUserSession } from "@/lib/session";
 import { verifyAppSession } from "@/lib/session";
 import { roleLabel } from "@/lib/labels";
 import { decidableFacilityIds, pendingApprovalCount } from "@/lib/approval";
+import { dashboardAccess } from "@/lib/dashboard";
 import { currentUser } from "@/lib/auth";
 
 const SSO_BASE_URL = process.env.SSO_BASE_URL ?? "http://localhost:3000";
@@ -62,6 +63,14 @@ export async function AppShell({
     canDecide && local
       ? await pendingApprovalCount(local.id, local.role, ssoRole).catch(() => 0)
       : 0;
+  const dash = !isAdmin
+    ? await dashboardAccess().catch(() => ({
+        visible: false,
+        facilityIds: [] as string[],
+        unconfigured: false,
+        scoped: true,
+      }))
+    : { visible: true, facilityIds: [] as string[], unconfigured: false, scoped: false };
 
   const appName = await lookupAppName({
     mainBaseUrl: MAIN_BASE_URL,
@@ -90,6 +99,9 @@ export async function AppShell({
             active: active === "availability",
           },
         ]
+      : []),
+    ...(!isAdmin && dash.visible
+      ? [{ label: "Bookings Dashboard", href: "/admin/dashboard", active: active === "admin-dashboard" }]
       : []),
     // The app admin console — visible only to app admins (app ADMIN role
     // or a central SUPER_ADMIN).

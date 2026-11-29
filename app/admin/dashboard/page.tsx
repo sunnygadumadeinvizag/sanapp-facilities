@@ -54,28 +54,38 @@ export default async function FacilitiesDashboardPage({
     );
   }
 
-  const facilities = access.facilityIds
+  const facilities = access.facilityIds.length > 0
     ? await prisma.facility.findMany({
         where: { id: { in: access.facilityIds } },
         select: {
           id: true,
           name: true,
+          isLab: true,
+          hasAvSupport: true,
+          avSupportRequired: true,
+          requiresApproval: true,
           building: { select: { id: true, name: true } },
         },
-        orderBy: { name: "asc" },
+        orderBy: [{ building: { name: "asc" } }, { name: "asc" }],
       })
     : [];
 
-  // Confirmed slots overlapping the next 7 days, per configured facility.
+  // All booking statuses overlapping the displayed week so the viewer can
+  // inspect Confirmed, Awaiting approval, Declined, or Cancelled slots.
   const bookings =
     facilities.length > 0
       ? await prisma.booking.findMany({
-          where: { facilityId: { in: facilities.map((f) => f.id) }, status: "CONFIRMED" },
+          where: {
+            facilityId: { in: facilities.map((f) => f.id) },
+            status: { in: ["CONFIRMED", "PENDING_APPROVAL", "REJECTED", "CANCELLED"] },
+          },
           select: {
             id: true,
             code: true,
             batchId: true,
             facilityId: true,
+            status: true,
+            type: true,
             date: true,
             endDate: true,
             startMin: true,
@@ -88,9 +98,11 @@ export default async function FacilitiesDashboardPage({
             rollNumber: true,
             natureOfAdmission: true,
             specialization: true,
-            facility: { select: { isLab: true } },
+            decisionNote: true,
+            facility: { select: { isLab: true, hasAvSupport: true } },
             user: { select: { name: true, username: true } },
             forUser: { select: { name: true, username: true } },
+            decidedBy: { select: { name: true, username: true } },
           },
           orderBy: [{ date: "asc" }, { startMin: "asc" }],
         })
@@ -127,12 +139,15 @@ export default async function FacilitiesDashboardPage({
       id: b.id,
       code: b.code ?? (b.batchId ? codeByBatch.get(b.batchId) : undefined) ?? "—",
       facilityId: b.facilityId,
+      status: b.status,
+      type: b.type,
       date: b.date,
       endDate: endDay(b),
       startMin: b.startMin,
       endMin: b.endMin,
       purpose: b.purpose,
       needAvSupport: b.needAvSupport,
+      hasAvSupport: b.facility.hasAvSupport,
       // A lab slot shows who supervises it and for which department, so the
       // people watching the dashboard can see what each lab session is.
       isLab: b.facility.isLab,
@@ -147,27 +162,36 @@ export default async function FacilitiesDashboardPage({
       rollNumber: b.rollNumber,
       natureOfAdmission: b.natureOfAdmission,
       specialization: b.specialization,
+      bookedByName: b.user ? `${b.user.name} (@${b.user.username})` : "—",
+      bookedForName: b.forUser ? `${b.forUser.name} (@${b.forUser.username})` : null,
       bookedBy: b.forUser ? `${b.forUser.name} (@${b.forUser.username})` : b.user ? `${b.user.name} (@${b.user.username})` : "—",
+      decidedBy: b.decidedBy ? `${b.decidedBy.name} (@${b.decidedBy.username})` : null,
+      decisionNote: b.decisionNote,
     }));
 
   return (
     <AppShell me={me} active="admin-dashboard">
       <h1 className="text-xl font-semibold">Bookings Dashboard</h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        Monday {from} → Sunday {to}. Use the arrows to step through the weeks — only the
-        facilities you have been given access to are shown. Each facility&apos;s complete booking
-        history (every slot, whatever its state, with dates, times and people) can be downloaded as
-        a CSV file from its own header; the button beside the week arrows downloads all of them at
-        once.
+        Monday {from} → Sunday {to}. Showing the facilities you have Dashboard Viewer, Approver, or
+        POC access to{admin ? " (all facilities as App Admin)" : ""}. Filter by facility, status,
+        facility type, date range, or keyword, then export the filtered rows or download all
+        accessible booking history for Excel.
       </p>
       <DashboardGrid
         today={today}
         from={from}
         to={to}
-        facilities={facilities.map((f) => ({ id: f.id, name: f.name, buildingName: f.building.name }))}
+        facilities={facilities.map((f) => ({
+          id: f.id,
+          name: f.name,
+          buildingName: f.building.name,
+          isLab: f.isLab,
+          hasAvSupport: f.hasAvSupport,
+          avSupportRequired: f.avSupportRequired,
+          requiresApproval: f.requiresApproval,
+        }))}
         slots={slots}
-        unconfigured={access.unconfigured}
-        canConfigure={admin}
       />
     </AppShell>
   );

@@ -1,29 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import type { BookingStatus, Prisma } from "@/generated/prisma/client";
 import { currentUser } from "@/lib/auth";
 import { dashboardAccess } from "@/lib/dashboard";
-import { bookingTypeLabel, bookingStatusLabel } from "@/lib/labels";
+import { bookingTypeLabel, bookingStatusLabel, primaryRoleLabel } from "@/lib/labels";
 import { fmtDuration, fmtIstDateTime, fmtMin, slotDurationMin } from "@/lib/ist";
 
 /**
- * GET /api/dashboard/export?facilityId=a,b&from=YYYY-MM-DD&to=YYYY-MM-DD
+ * GET /api/dashboard/export?facilityId=a,b&from=YYYY-MM-DD&to=YYYY-MM-DD&status=...&facilityType=...&q=...&all=1
  *
- * The complete booking history of one or more facilities as CSV — every slot,
- * whatever its state (confirmed, waiting for approval, declined, cancelled),
- * with the dates, times, people and decision details.
- *
- * Who may export what is the dashboard rule itself: the app admin and the
- * central super admin export anything; anyone else exports exactly the
- * facilities they were given access to (as a POC, an approval person or a named
- * dashboard viewer). Requesting a facility outside that set is refused rather
- * than silently dropped, so a wrong link is never mistaken for a complete file.
- *
- * The file is plain CSV with a UTF-8 BOM and CRLF line ends so Excel opens it
- * directly, and every field is quoted — descriptions may contain commas or
- * newlines.
+ * Exports booking history for the accessible facilities as an Excel-ready
+ * UTF-8 BOM CSV with CRLF line endings. Supports either:
+ *   - `all=1`: every booking across all accessible facilities, all dates & statuses
+ *   - filtered export: facilityId(s), overlapping date window [from, to],
+ *     booking status(es), facilityType (LAB | AV | STANDARD), and keyword `q`.
  */
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const VALID_STATUSES = new Set<BookingStatus>([
+  "CONFIRMED",
+  "PENDING_APPROVAL",
+  "REJECTED",
+  "CANCELLED",
+]);
 
 /** RFC-4180 style CSV field: always quoted, inner quotes doubled. */
 function csvField(value: unknown): string {
@@ -35,11 +34,19 @@ function csvRow(fields: unknown[]): string {
   return fields.map(csvField).join(",");
 }
 
-/** The file name, with the range when one was chosen. */
-function fileName(from: string, to: string): string {
+function fileName(opts: { all: boolean; from: string; to: string; status: string }): string {
   const today = new Date().toISOString().slice(0, 10);
-  const range = from || to ? `-${from || "start"}_${to || today}` : "";
-  return `facilities-bookings${range}-${today}.csv`;
+  if (opts.all) return `facilities-bookings-all-${today}.csv`;
+  const range = opts.from || opts.to ? `-${opts.from || "start"}_${opts.to || today}` : "";
+  const st = opts.status && opts.status !== "ALL" ? `-${opts.status.toLowerCase()}` : "";
+  return `facilities-bookings${range}${st}-${today}.csv`;
+}
+
+function facilityTypeDisplay(f: { isLab: boolean; hasAvSupport: boolean }): string {
+  if (f.isLab && f.hasAvSupport) return "LAB + AV";
+  if (f.isLab) return "LAB";
+  if (f.hasAvSupport) return "AV";
+  return "Standard";
 }
 
 export async function GET(request: NextRequest) {
@@ -55,10 +62,14 @@ export async function GET(request: NextRequest) {
   }
 
   const params = request.nextUrl.searchParams;
-  const requested = (params.get("facilityId") ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const exportAll = params.get("all") === "1";
+
+  const requested = exportAll
+    ? []
+    : (params.get("facilityId") ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
   const allowed = new Set(access.facilityIds);
   const isAdmin = me.role === "ADMIN";
 
@@ -85,17 +96,68 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const from = (params.get("from") ?? "").trim();
-  const to = (params.get("to") ?? "").trim();
-  const dateFilter: Record<string, string> = {};
-  if (DATE_RE.test(from)) dateFilter.gte = from;
-  if (DATE_RE.test(to)) dateFilter.lte = to;
+  const from = exportAll ? "" : (params.get("from") ?? "").trim();
+  const to = exportAll ? "" : (params.get("to") ?? "").trim();
+  const rawStatus = exportAll ? "ALL" : (params.get("status") ?? "ALL").trim().toUpperCase();
+  const facilityType = exportAll ? "ALL" : (params.get("facilityType") ?? "ALL").trim().toUpperCase();
+  const q = exportAll ? "" : (params.get("q") ?? "").trim();
+
+  const andClauses: Prisma.BookingWhereInput[] = [{ facilityId: { in: facilityIds } }];
+
+  // Overlapping date window [from, to] (handles multi-day bookings via endDate).
+  if (DATE_RE.test(to)) {
+    andClauses.push({ date: { lte: to } });
+  }
+  if (DATE_RE.test(from)) {
+    andClauses.push({
+      OR: [
+        { endDate: { gte: from } },
+        { endDate: "", date: { gte: from } },
+      ],
+    });
+  }
+
+  if (rawStatus && rawStatus !== "ALL") {
+    const statuses = rawStatus
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s): s is BookingStatus => VALID_STATUSES.has(s as BookingStatus));
+    if (statuses.length > 0) {
+      andClauses.push({ status: { in: statuses } });
+    }
+  }
+
+  if (facilityType === "LAB") {
+    andClauses.push({ facility: { isLab: true } });
+  } else if (facilityType === "AV") {
+    andClauses.push({ facility: { hasAvSupport: true } });
+  } else if (facilityType === "STANDARD") {
+    andClauses.push({ facility: { isLab: false, hasAvSupport: false } });
+  }
+
+  if (q) {
+    andClauses.push({
+      OR: [
+        { code: { contains: q, mode: "insensitive" } },
+        { purpose: { contains: q, mode: "insensitive" } },
+        { department: { contains: q, mode: "insensitive" } },
+        { supervisorName: { contains: q, mode: "insensitive" } },
+        { supervisorUsername: { contains: q, mode: "insensitive" } },
+        { rollNumber: { contains: q, mode: "insensitive" } },
+        { natureOfAdmission: { contains: q, mode: "insensitive" } },
+        { specialization: { contains: q, mode: "insensitive" } },
+        { user: { name: { contains: q, mode: "insensitive" } } },
+        { user: { username: { contains: q, mode: "insensitive" } } },
+        { forUser: { name: { contains: q, mode: "insensitive" } } },
+        { forUser: { username: { contains: q, mode: "insensitive" } } },
+        { facility: { name: { contains: q, mode: "insensitive" } } },
+        { facility: { building: { name: { contains: q, mode: "insensitive" } } } },
+      ],
+    });
+  }
 
   const rows = await prisma.booking.findMany({
-    where: {
-      facilityId: { in: facilityIds },
-      ...(Object.keys(dateFilter).length > 0 ? { date: dateFilter } : {}),
-    },
+    where: { AND: andClauses },
     orderBy: [
       { facility: { name: "asc" } },
       { date: "asc" },
@@ -112,11 +174,13 @@ export async function GET(request: NextRequest) {
       startMin: true,
       endMin: true,
       purpose: true,
+      pdfName: true,
       needAvSupport: true,
       createdAt: true,
       approvalRequestedAt: true,
       decidedAt: true,
       decisionNote: true,
+      decisionFileName: true,
       cancelledAt: true,
       cancelReason: true,
       supervisorName: true,
@@ -125,16 +189,24 @@ export async function GET(request: NextRequest) {
       rollNumber: true,
       natureOfAdmission: true,
       specialization: true,
-      facility: { select: { name: true, isLab: true, building: { select: { name: true } } } },
-      user: { select: { name: true, username: true } },
-      forUser: { select: { name: true, username: true } },
+      facility: {
+        select: {
+          name: true,
+          isLab: true,
+          hasAvSupport: true,
+          avSupportRequired: true,
+          requiresApproval: true,
+          building: { select: { name: true } },
+        },
+      },
+      user: { select: { name: true, username: true, primaryRole: true } },
+      forUser: { select: { name: true, username: true, primaryRole: true } },
       decidedBy: { select: { name: true, username: true } },
       cancelledBy: { select: { name: true, username: true } },
     },
   });
 
-  // A booking's reference lives on the first slot of its submission group, so
-  // every row of a multi-slot booking shows the same readable reference.
+  // Resolve canonical booking reference from the first slot of each batch.
   const batchIds = [
     ...new Set(rows.map((r) => r.batchId).filter((v): v is string => Boolean(v))),
   ];
@@ -152,89 +224,114 @@ export async function GET(request: NextRequest) {
   }
 
   const header = [
-    "Booking reference",
-    "Slot id",
-    "Facility",
-    "Building",
-    "Lab facility",
-    "Supervisor",
-    "Supervisor username",
-    "Department",
-    "Roll number",
-    "Nature of admission",
-    "Specialization",
-    "Start date",
-    "End date",
-    "Start time (IST)",
-    "End time (IST)",
-    "Duration",
-    "Booking type",
+    "Booking Reference",
+    "Slot ID",
     "Status",
-    "Booked by",
-    "Booked by username",
-    "Booked on behalf of",
-    "On-behalf username",
-    "Description",
-    "AV support",
-    "Created at (IST)",
-    "Approval requested at (IST)",
-    "Decided at (IST)",
-    "Decided by",
-    "Decision note",
-    "Cancelled at (IST)",
-    "Cancelled by",
-    "Cancellation reason",
+    "Booking Type",
+    "Building",
+    "Facility",
+    "Facility Type",
+    "Is LAB Facility",
+    "Is AV Facility",
+    "AV Support Required by Facility",
+    "AV Support Requested",
+    "Start Date",
+    "End Date",
+    "Start Time (IST)",
+    "End Time (IST)",
+    "Duration",
+    "Booked By (Name)",
+    "Booked By (Username)",
+    "Booked By (Role)",
+    "Booked For / On Behalf Of (Name)",
+    "Booked For (Username)",
+    "Booked For (Role)",
+    "Scholar Name",
+    "Scholar Roll Number",
+    "Nature of Admission",
+    "Specialization",
+    "Supervisor Name",
+    "Supervisor Username",
+    "Department",
+    "Description / Purpose",
+    "Attachment (PDF)",
+    "Requires Approval",
+    "Approval Requested At (IST)",
+    "Approved / Decided At (IST)",
+    "Approved / Decided By",
+    "Approval / Decision Note",
+    "Decision Attachment",
+    "Cancelled At (IST)",
+    "Cancelled By",
+    "Cancellation Reason",
+    "Created At (IST)",
   ];
 
   const lines = [csvRow(header)];
   for (const r of rows) {
     const endDay = r.endDate && r.endDate >= r.date ? r.endDate : r.date;
+    const effectiveBooker = r.forUser ?? r.user;
+    const isScholarRecord = effectiveBooker?.primaryRole === "SCHOLAR" || Boolean(r.rollNumber);
+    const scholarName = isScholarRecord ? (effectiveBooker?.name ?? "") : "";
+
     lines.push(
       csvRow([
         r.code ?? (r.batchId ? codeByBatch.get(r.batchId) : undefined) ?? "",
         r.id,
-        r.facility.name,
+        bookingStatusLabel(r.status),
+        bookingTypeLabel(r.type),
         r.facility.building.name,
+        r.facility.name,
+        facilityTypeDisplay(r.facility),
         r.facility.isLab ? "Yes" : "No",
-        r.supervisorName ?? "",
-        r.supervisorUsername ?? "",
-        r.department ?? "",
-        r.rollNumber ?? "",
-        r.natureOfAdmission ?? "",
-        r.specialization ?? "",
+        r.facility.hasAvSupport ? "Yes" : "No",
+        r.facility.avSupportRequired ? "Yes" : "No",
+        r.needAvSupport ? "Yes — AV technician needed" : "No",
         r.date,
         endDay,
         fmtMin(r.startMin),
         fmtMin(r.endMin),
         fmtDuration(slotDurationMin(r.date, r.startMin, endDay, r.endMin)),
-        bookingTypeLabel(r.type),
-        bookingStatusLabel(r.status),
-        r.forUser?.name ?? r.user?.name ?? "",
-        r.forUser?.username ?? r.user?.username ?? "",
+        r.user?.name ?? "",
+        r.user?.username ?? "",
+        r.user?.primaryRole ? primaryRoleLabel(r.user.primaryRole) : "",
         r.forUser?.name ?? "",
         r.forUser?.username ?? "",
+        r.forUser?.primaryRole ? primaryRoleLabel(r.forUser.primaryRole) : "",
+        scholarName,
+        r.rollNumber ?? "",
+        r.natureOfAdmission ?? "",
+        r.specialization ?? "",
+        r.supervisorName ?? "",
+        r.supervisorUsername ?? "",
+        r.department ?? "",
         r.purpose ?? "",
-        r.needAvSupport ? "Yes — AV technician needed" : "No",
-        fmtIstDateTime(r.createdAt.toISOString()).replace(/ IST$/, ""),
+        r.pdfName ?? "",
+        r.facility.requiresApproval ? "Yes" : "No",
         fmtIstDateTime(r.approvalRequestedAt?.toISOString() ?? null).replace(/ IST$/, ""),
         fmtIstDateTime(r.decidedAt?.toISOString() ?? null).replace(/ IST$/, ""),
         r.decidedBy ? `${r.decidedBy.name} (@${r.decidedBy.username})` : "",
         r.decisionNote ?? "",
+        r.decisionFileName ?? "",
         fmtIstDateTime(r.cancelledAt?.toISOString() ?? null).replace(/ IST$/, ""),
         r.cancelledBy ? `${r.cancelledBy.name} (@${r.cancelledBy.username})` : "",
         r.cancelReason ?? "",
+        fmtIstDateTime(r.createdAt.toISOString()).replace(/ IST$/, ""),
       ])
     );
   }
 
-  // The BOM and CRLF line ends are what make Excel open a UTF-8 CSV without
-  // asking, and every field is quoted because descriptions may contain commas.
   const csv = `\uFEFF${lines.join("\r\n")}\r\n`;
 
   return new NextResponse(csv, {
     headers: {
       "content-type": "text/csv; charset=utf-8",
-      "content-disposition": `attachment; filename="${fileName(from, to)}"`,
+      "content-disposition": `attachment; filename="${fileName({
+        all: exportAll,
+        from,
+        to,
+        status: rawStatus,
+      })}"`,
       "cache-control": "no-store",
     },
   });

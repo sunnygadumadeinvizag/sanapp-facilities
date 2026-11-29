@@ -68,32 +68,22 @@ export async function dashboardAccess(): Promise<DashboardAccess> {
   const me = await verifyAppSession(store.get(SESSION_COOKIE)?.value ?? "");
   if (!me) return { visible: false, facilityIds: [], unconfigured: false, scoped: false };
 
-  const config = await prisma.dashboardConfig.findUnique({ where: { id: CONFIG_ID } });
-  const configured = config?.facilityIds ?? [];
-
-  if (me.ssoRole === "SUPER_ADMIN") {
-    return { visible: true, facilityIds: configured, unconfigured: !config, scoped: false };
-  }
-
   const local = await prisma.appUser.findUnique({ where: { username: me.username } });
-  if (local?.role === "ADMIN") {
-    return { visible: true, facilityIds: configured, unconfigured: !config, scoped: false };
+  if (me.ssoRole === "SUPER_ADMIN" || local?.role === "ADMIN") {
+    const all = await prisma.facility.findMany({ select: { id: true } });
+    return {
+      visible: true,
+      facilityIds: all.map((f) => f.id),
+      unconfigured: false,
+      scoped: false,
+    };
   }
 
-  // Named on the dashboard's viewer list → the whole configured list, exactly
-  // as before. Otherwise only the facilities this person is named on.
-  const named = (config?.allowedUsernames ?? [])
-    .map((u) => u.toLowerCase())
-    .includes(me.username.toLowerCase());
-
-  const ids = new Set<string>(named ? configured : []);
-  if (local) {
-    for (const id of await grantedFacilityIds(local.id)) ids.add(id);
-  }
+  const ids = local ? await grantedFacilityIds(local.id) : [];
 
   return {
-    visible: named || ids.size > 0,
-    facilityIds: [...ids],
+    visible: ids.length > 0,
+    facilityIds: ids,
     unconfigured: false,
     scoped: true,
   };

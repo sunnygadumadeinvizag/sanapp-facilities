@@ -1,25 +1,30 @@
 "use client";
 import { apiPath } from "sanapp-common-ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, CalendarClock, ChevronLeft, ChevronRight, Download, Headphones, Loader2, Settings2, ShieldCheck, Users2, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Building2, CalendarClock, ChevronLeft, ChevronRight, Download, Filter, Headphones, RotateCcw, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "./DatePicker";
 import { MultiSearchableSelect } from "@/components/ui/multi-searchable-select";
 import { addDays, fmtMin, mondayOf } from "@/lib/ist";
+import { bookingStatusLabel } from "@/lib/labels";
 
 export type DashSlot = {
   id: string;
   code: string;
   facilityId: string;
+  status: string;
+  type: string;
   date: string;
   endDate: string;
   startMin: number;
   endMin: number;
   purpose: string | null;
   needAvSupport: boolean;
+  hasAvSupport: boolean;
   /** LAB facilities: the label, the supervisor and the department. */
   isLab: boolean;
   supervisor: string | null;
@@ -28,10 +33,22 @@ export type DashSlot = {
   rollNumber: string | null;
   natureOfAdmission: string | null;
   specialization: string | null;
+  bookedByName: string;
+  bookedForName: string | null;
   bookedBy: string;
+  decidedBy: string | null;
+  decisionNote: string | null;
 };
 
-export type DashFacility = { id: string; name: string; buildingName: string };
+export type DashFacility = {
+  id: string;
+  name: string;
+  buildingName: string;
+  isLab: boolean;
+  hasAvSupport: boolean;
+  avSupportRequired: boolean;
+  requiresApproval: boolean;
+};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -61,35 +78,102 @@ function DayLabel(day: string): string {
   return d.toLocaleDateString("en-IN", { weekday: "short", timeZone: "UTC" });
 }
 
+function statusBadgeClass(status: string): string {
+  switch (status) {
+    case "PENDING_APPROVAL":
+      return "border-amber-400 bg-amber-100 text-amber-900";
+    case "REJECTED":
+      return "border-red-300 bg-red-100 text-red-800";
+    case "CANCELLED":
+      return "border-slate-300 bg-slate-100 text-slate-700";
+    default:
+      return "border-emerald-300 bg-emerald-100 text-emerald-900";
+  }
+}
+
 export function DashboardGrid({
   today,
   from,
   to,
   facilities,
   slots,
-  unconfigured,
-  canConfigure,
 }: {
   today: string;
   from: string;
   to: string;
   facilities: DashFacility[];
   slots: DashSlot[];
-  unconfigured: boolean;
-  canConfigure: boolean;
 }) {
   const days = useMemo(() => daysBetween(from, to), [from, to]);
-  // The export range: it starts on the week on screen and can be widened to any
-  // period — "the booking data between these two dates".
+
+  const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
+  const [statusFilter, setStatusFilter] = useState<string>("CONFIRMED");
+  const [facilityTypeFilter, setFacilityTypeFilter] = useState<string>("ALL");
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [exportFrom, setExportFrom] = useState(from);
   const [exportTo, setExportTo] = useState(to);
-  const exportHref = (ids: string[]) => {
+
+  const visibleFacilities = useMemo(() => {
+    return facilities.filter((f) => {
+      if (selectedFacilities.length > 0 && !selectedFacilities.includes(f.id)) return false;
+      if (facilityTypeFilter === "LAB" && !f.isLab) return false;
+      if (facilityTypeFilter === "AV" && !f.hasAvSupport) return false;
+      if (facilityTypeFilter === "STANDARD" && (f.isLab || f.hasAvSupport)) return false;
+      return true;
+    });
+  }, [facilities, selectedFacilities, facilityTypeFilter]);
+
+  const filteredSlots = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return slots.filter((s) => {
+      if (statusFilter !== "ALL" && s.status !== statusFilter) return false;
+      if (q) {
+        const hay = [
+          s.code,
+          s.bookedBy,
+          s.bookedByName,
+          s.bookedForName,
+          s.supervisor,
+          s.department,
+          s.rollNumber,
+          s.natureOfAdmission,
+          s.specialization,
+          s.purpose,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [slots, statusFilter, searchQuery]);
+
+  const buildExportHref = (opts: { all?: boolean; ids?: string[] }) => {
     const params = new URLSearchParams();
-    if (ids.length > 0) params.set("facilityId", ids.join(","));
+    if (opts.all) {
+      params.set("all", "1");
+      return apiPath(`/api/dashboard/export?${params.toString()}`);
+    }
+    const targetIds = opts.ids ?? (selectedFacilities.length > 0 ? selectedFacilities : visibleFacilities.map((f) => f.id));
+    if (targetIds.length > 0) params.set("facilityId", targetIds.join(","));
     if (/^\d{4}-\d{2}-\d{2}$/.test(exportFrom)) params.set("from", exportFrom);
     if (/^\d{4}-\d{2}-\d{2}$/.test(exportTo)) params.set("to", exportTo);
+    if (statusFilter && statusFilter !== "ALL") params.set("status", statusFilter);
+    if (facilityTypeFilter && facilityTypeFilter !== "ALL") params.set("facilityType", facilityTypeFilter);
+    if (searchQuery.trim()) params.set("q", searchQuery.trim());
     return apiPath(`/api/dashboard/export?${params.toString()}`);
   };
+
+  function resetFilters() {
+    setSelectedFacilities([]);
+    setStatusFilter("CONFIRMED");
+    setFacilityTypeFilter("ALL");
+    setSearchQuery("");
+    setExportFrom(from);
+    setExportTo(to);
+  }
+
   // Weeks always run Monday → Sunday; `from` is already that Monday.
   const prevWeek = addDays(from, -7);
   const nextWeek = addDays(from, 7);
@@ -97,7 +181,7 @@ export function DashboardGrid({
   const isCurrentWeek = from === thisWeek;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-4 mt-4">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" asChild>
           <a href={apiPath(`/admin/dashboard?week=${prevWeek}`)}>
@@ -115,66 +199,165 @@ export function DashboardGrid({
         <span className="text-sm text-muted-foreground">
           {isCurrentWeek ? "Showing this week" : "Showing week"} · Mon {from} → Sun {to}
         </span>
-        {facilities.length > 0 && (
-          <div className="flex flex-wrap items-end gap-2 rounded-md border bg-muted/30 px-2 py-1.5 sm:ml-auto">
-            <div className="grid gap-0.5">
-              <Label htmlFor="export-from" className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                Export from
-              </Label>
-              <DatePicker
-                id="export-from"
-                className="h-8 w-[155px]"
-                value={exportFrom}
-                onChange={setExportFrom}
-              />
-            </div>
-            <div className="grid gap-0.5">
-              <Label htmlFor="export-to" className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                to
-              </Label>
-              <DatePicker
-                id="export-to"
-                className="h-8 w-[155px]"
-                value={exportTo}
-                onChange={setExportTo}
-              />
-            </div>
-            <Button variant="outline" size="sm" asChild>
-              <a
-                href={exportHref(facilities.map((f) => f.id))}
-                title="Download the booking history of the facilities shown here for the dates above, as CSV — every slot, whatever its state"
-              >
-                <Download className="h-4 w-4" />
-                Export CSV
-                {facilities.length > 1 ? ` (${facilities.length} facilities)` : ""}
-              </a>
-            </Button>
-          </div>
-        )}
       </div>
-      {unconfigured && canConfigure && (
-        <Card className="border-dashed">
-          <CardContent className="flex items-start gap-3 p-5 text-sm text-muted-foreground">
-            <Settings2 className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
-              No facilities have been added to this dashboard yet. Use{" "}
-              <strong className="text-foreground">Configure dashboard</strong> below to pick the
-              facilities and who can view this page.
-            </p>
+
+      {facilities.length > 0 && (
+        <Card className="border bg-muted/20">
+          <CardContent className="p-4 grid gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <Filter className="h-4 w-4 text-primary" />
+                <span>Filter &amp; Export Bookings (Excel / CSV)</span>
+              </div>
+              <Button type="button" variant="ghost" size="sm" onClick={resetFilters} className="h-8 text-xs">
+                <RotateCcw className="h-3.5 w-3.5 mr-1" /> Reset filters
+              </Button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-1.5 sm:col-span-2">
+                <Label className="text-xs font-medium">Facilities (optional — blank = all accessible)</Label>
+                <MultiSearchableSelect
+                  aria-label="Filter facilities"
+                  value={selectedFacilities}
+                  onValueChange={setSelectedFacilities}
+                  options={facilities.map((f) => ({
+                    value: f.id,
+                    label: f.name,
+                    hint: [f.buildingName, f.isLab ? "LAB" : null, f.hasAvSupport ? "AV" : null].filter(Boolean).join(" · "),
+                    keywords: `${f.buildingName} ${f.isLab ? "lab" : ""} ${f.hasAvSupport ? "av" : ""}`,
+                  }))}
+                  placeholder="All accessible facilities…"
+                  searchPlaceholder="Search facility or building…"
+                  emptyText="No facilities match"
+                />
+              </div>
+
+              <div className="grid gap-1.5">
+                <Label htmlFor="dash-status-filter" className="text-xs font-medium">Booking status</Label>
+                <select
+                  id="dash-status-filter"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <option value="CONFIRMED">Confirmed / Approved only</option>
+                  <option value="PENDING_APPROVAL">Awaiting approval</option>
+                  <option value="REJECTED">Declined</option>
+                  <option value="CANCELLED">Cancelled</option>
+                  <option value="ALL">All statuses</option>
+                </select>
+              </div>
+
+              <div className="grid gap-1.5">
+                <Label htmlFor="dash-type-filter" className="text-xs font-medium">Facility type</Label>
+                <select
+                  id="dash-type-filter"
+                  value={facilityTypeFilter}
+                  onChange={(e) => setFacilityTypeFilter(e.target.value)}
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <option value="ALL">All facility types</option>
+                  <option value="LAB">LAB facilities only</option>
+                  <option value="AV">AV facilities only</option>
+                  <option value="STANDARD">Standard facilities only</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
+              <div className="grid gap-1.5">
+                <Label htmlFor="export-from" className="text-xs font-medium">Export from date</Label>
+                <DatePicker
+                  id="export-from"
+                  className="h-9 w-full"
+                  value={exportFrom}
+                  onChange={setExportFrom}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="export-to" className="text-xs font-medium">Export to date</Label>
+                <DatePicker
+                  id="export-to"
+                  className="h-9 w-full"
+                  value={exportTo}
+                  onChange={setExportTo}
+                />
+              </div>
+              <div className="grid gap-1.5 sm:col-span-2">
+                <Label htmlFor="dash-search" className="text-xs font-medium">
+                  Search (code, scholar/booker, supervisor, department, roll no., purpose)
+                </Label>
+                <div className="relative">
+                  <Search className="h-4 w-4 text-muted-foreground absolute left-2.5 top-2.5" />
+                  <Input
+                    id="dash-search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Type to filter dashboard and export…"
+                    className="pl-8 h-9 bg-background"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span>
+                  Showing <strong>{visibleFacilities.length}</strong> of {facilities.length} accessible facilit{facilities.length === 1 ? "y" : "ies"}
+                </span>
+                {(exportFrom || exportTo) && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 text-xs"
+                    onClick={() => {
+                      setExportFrom("");
+                      setExportTo("");
+                    }}
+                  >
+                    Clear export dates (all time)
+                  </Button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="default" size="sm" asChild>
+                  <a
+                    href={buildExportHref({ all: false })}
+                    title="Download all matching bookings with full details (department, scholar, supervisor, lab/AV flags, dates, times, approval/cancellation details) as Excel-ready CSV"
+                  >
+                    <Download className="h-4 w-4" />
+                    Export Filtered ({visibleFacilities.length} facilit{visibleFacilities.length === 1 ? "y" : "ies"})
+                  </a>
+                </Button>
+                <Button variant="outline" size="sm" asChild>
+                  <a
+                    href={buildExportHref({ all: true })}
+                    title="Download every booking across all accessible facilities, all dates and all statuses"
+                  >
+                    <Download className="h-4 w-4" />
+                    Export All ({facilities.length} facilities)
+                  </a>
+                </Button>
+              </div>
+            </div>
           </CardContent>
         </Card>
       )}
 
-      {facilities.length === 0 ? (
+      {visibleFacilities.length === 0 ? (
         <Card>
           <CardContent className="p-10 text-center text-sm text-muted-foreground">
-            No facilities selected for this dashboard yet.
+            {facilities.length === 0
+              ? "No facilities have been assigned to your dashboard yet."
+              : "No facilities match the active filters."}
           </CardContent>
         </Card>
       ) : (
         <div className="grid gap-6">
-          {facilities.map((f) => {
-            const facilitySlots = slots.filter((s) => s.facilityId === f.id);
+          {visibleFacilities.map((f) => {
+            const facilitySlots = filteredSlots.filter((s) => s.facilityId === f.id);
             return (
               <Card key={f.id} className="overflow-hidden">
                 <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-3">
@@ -182,13 +365,28 @@ export function DashboardGrid({
                   <span className="text-sm text-muted-foreground">{f.buildingName}</span>
                   <span className="text-muted-foreground">/</span>
                   <span className="font-semibold">{f.name}</span>
+                  {f.isLab && (
+                    <Badge variant="outline" className="border-sky-400 bg-sky-50 text-sky-900 text-[11px]">
+                      LAB
+                    </Badge>
+                  )}
+                  {f.hasAvSupport && (
+                    <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-900 text-[11px]">
+                      AV{f.avSupportRequired ? " (Required)" : ""}
+                    </Badge>
+                  )}
+                  {f.requiresApproval && (
+                    <Badge variant="outline" className="text-[11px]">
+                      Approval
+                    </Badge>
+                  )}
                   <Badge variant="secondary" className="ml-auto">
                     {facilitySlots.length} slot{facilitySlots.length === 1 ? "" : "s"} this week
                   </Badge>
                   <Button variant="outline" size="sm" asChild>
                     <a
-                      href={exportHref([f.id])}
-                      title="Download this facility's booking history for the dates chosen above, as CSV"
+                      href={buildExportHref({ ids: [f.id] })}
+                      title="Download this facility's matching booking history with full details for Excel"
                     >
                       <Download className="h-3.5 w-3.5" /> Export CSV
                     </a>
@@ -234,16 +432,23 @@ export function DashboardGrid({
                                             : "all day"}
                                     </span>
                                   </div>
-                                  {s.needAvSupport && (
-                                    <Badge variant="outline" className="mt-1 gap-0.5 border-amber-400 bg-amber-100 text-amber-900 px-1 py-0 text-[10px]">
-                                      <Headphones className="h-2.5 w-2.5" /> AV
-                                    </Badge>
-                                  )}
-                                  {s.isLab && (
-                                    <Badge variant="outline" className="mt-1 gap-0.5 border-sky-400 bg-sky-100 text-sky-900 px-1 py-0 text-[10px]">
-                                      LAB
-                                    </Badge>
-                                  )}
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    {s.status !== "CONFIRMED" && (
+                                      <Badge variant="outline" className={`px-1 py-0 text-[10px] ${statusBadgeClass(s.status)}`}>
+                                        {bookingStatusLabel(s.status)}
+                                      </Badge>
+                                    )}
+                                    {s.needAvSupport && (
+                                      <Badge variant="outline" className="gap-0.5 border-amber-400 bg-amber-100 text-amber-900 px-1 py-0 text-[10px]">
+                                        <Headphones className="h-2.5 w-2.5" /> AV
+                                      </Badge>
+                                    )}
+                                    {s.isLab && (
+                                      <Badge variant="outline" className="gap-0.5 border-sky-400 bg-sky-100 text-sky-900 px-1 py-0 text-[10px]">
+                                        LAB
+                                      </Badge>
+                                    )}
+                                  </div>
                                   <div className="mt-1 truncate text-muted-foreground" title={s.bookedBy}>
                                     {s.bookedBy}
                                   </div>
@@ -306,178 +511,6 @@ export function DashboardGrid({
           })}
         </div>
       )}
-
-      {canConfigure && <DashboardConfigEditor currentFacilityIds={facilities.map((f) => f.id)} />}
     </div>
-  );
-}
-
-/* ------------------------------ config editor ------------------------------ */
-
-type AllFacility = { id: string; name: string; buildingName: string; active: boolean };
-type UserOption = { username: string; name: string; isAdmin?: boolean };
-
-function DashboardConfigEditor({ currentFacilityIds }: { currentFacilityIds: string[] }) {
-  const [open, setOpen] = useState(false);
-  const [all, setAll] = useState<AllFacility[] | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set(currentFacilityIds));
-  const [allowed, setAllowed] = useState<string[]>([]);
-  const [people, setPeople] = useState<UserOption[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setAll(null);
-    setPeople(null);
-    try {
-      const [fRes, cRes, aRes] = await Promise.all([
-        fetch(apiPath("/api/facilities"), { cache: "no-store" }),
-        fetch(apiPath("/api/admin/dashboard-config"), { cache: "no-store" }),
-        fetch(apiPath("/api/users?kind=all"), { cache: "no-store" }),
-      ]);
-      const fData = await fRes.json().catch(() => ({ facilities: [] }));
-      setAll(
-        (fData.facilities ?? []).map((f: { id: string; name: string; building?: { name?: string }; active?: boolean }) => ({
-          id: f.id,
-          name: f.name,
-          buildingName: f.building?.name ?? "",
-          active: f.active !== false,
-        }))
-      );
-      if (cRes.ok) {
-        const cData = await cRes.json();
-        setPicked(new Set(cData.facilityIds ?? []));
-        setAllowed(cData.allowedUsernames ?? []);
-      }
-      if (aRes.ok) {
-        const aData = await aRes.json();
-        setPeople(
-          (aData.users ?? []).map((u: { username: string; name: string; isAdmin?: boolean }) => ({
-            username: u.username,
-            name: u.name, isAdmin: u.isAdmin === true,
-          }))
-        );
-      } else {
-        setPeople([]);
-      }
-    } catch {
-      setErr("Could not load configuration");
-    }
-  }, []);
-
-  async function save() {
-    setBusy(true);
-    setErr(null);
-    setMsg(null);
-    try {
-      const res = await fetch(apiPath("/api/admin/dashboard-config"), {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ facilityIds: [...picked], allowedUsernames: allowed }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not save");
-      setMsg("Dashboard configuration saved.");
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not save");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!open) {
-    return (
-      <div>
-        <Button variant="outline" onClick={() => { setOpen(true); void load(); }}>
-          <Settings2 className="h-4 w-4" /> Configure dashboard
-        </Button>
-      </div>
-    );
-  }
-
-  const facilityOptions = (all ?? []).map((f) => ({
-    value: f.id,
-    label: f.name,
-    hint: f.buildingName,
-    keywords: f.buildingName,
-  }));
-
-  return (
-    <Card>
-      <CardContent className="p-5">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="font-semibold">Configure dashboard</h3>
-          <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
-            <X className="h-4 w-4" /> Close
-          </Button>
-        </div>
-        {err && <div className="mb-3 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
-        {msg && <div className="mb-3 rounded-md border border-green-300 bg-green-50 px-3 py-2 text-sm text-green-700">{msg}</div>}
-        {all === null ? (
-          <p className="flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-          </p>
-        ) : (
-          <div className="grid gap-5">
-            <div className="grid gap-2">
-              <Label className="flex items-center gap-1.5">
-                <Building2 className="h-3.5 w-3.5 text-muted-foreground" /> Facilities shown on the dashboard
-              </Label>
-              <MultiSearchableSelect
-                aria-label="Facilities shown on the dashboard"
-                value={[...picked]}
-                onValueChange={(vals) => setPicked(new Set(vals))}
-                options={facilityOptions}
-                placeholder="Search and pick facilities…"
-                searchPlaceholder="Type to filter facilities…"
-                emptyText="No facilities match"
-              />
-              <p className="text-xs text-muted-foreground">
-                Only these facilities&apos; confirmed slots will appear on the dashboard.
-              </p>
-            </div>
-            <div className="grid gap-2">
-              <Label className="flex items-center gap-1.5">
-                <Users2 className="h-3.5 w-3.5 text-muted-foreground" /> Who can view this dashboard
-              </Label>
-              <MultiSearchableSelect
-                aria-label="Users who can view this dashboard"
-                value={allowed}
-                onValueChange={setAllowed}
-                options={(people ?? []).map((u) => ({
-                  value: u.username,
-                  label: u.name,
-                  hint: u.isAdmin ? `@${u.username} · app admin` : `@${u.username}`,
-                }))}
-                placeholder={allowed.length === 0 ? "App admins have access — add anyone else…" : "Search and pick people…"}
-                searchPlaceholder="Type a name or username…"
-                emptyText="No people match"
-              />
-              <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                {allowed.length === 0
-                  ? "The app administrator and the central super admin always have access. Add any person below to give them access too."
-                  : "These people can view the dashboard in addition to the app administrators."}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 border-t pt-4">
-              <Button onClick={save} disabled={busy}>
-                {busy ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Saving…
-                  </>
-                ) : (
-                  "Save configuration"
-                )}
-              </Button>
-              <Button variant="ghost" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-            </div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
   );
 }
