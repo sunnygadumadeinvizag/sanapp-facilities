@@ -67,6 +67,7 @@ model AppUser {
   facilityPocs  FacilityPoc[]
   facilityApprovals  FacilityApprover[]
   facilityDashboards FacilityDashboardViewer[]
+  bookingComments    BookingComment[] @relation("BookingCommentAuthor")
 }
 
 model Building {
@@ -272,6 +273,12 @@ model Booking {
   decidedById         String?
   decidedBy           AppUser?  @relation("BookingDecision", fields: [decidedById], references: [id], onDelete: SetNull)
   decisionNote        String?
+  decisionFile        Bytes?
+  decisionFileName    String?
+  decisionFileMime    String?
+  decisionFileSize    Int?
+  version             Int       @default(1)
+  comments            BookingComment[]
   @@index([facilityId, date, status])
   @@index([userId, date])
 }
@@ -378,4 +385,31 @@ model DashboardConfig {
 model BookingCodeCounter {
   day String @id
   n   Int    @default(0)
+}
+
+model BookingComment {
+  id          String                     @id @default(uuid())
+  bookingId   String
+  booking     Booking                    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      AppUser                    @relation("BookingCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  authorRole  String // APPROVER | BOOKER | ADMIN
+  body        String
+  createdAt   DateTime                   @default(now())
+  attachments BookingCommentAttachment[]
+
+  @@index([bookingId, createdAt])
+}
+
+model BookingCommentAttachment {
+  id        String         @id @default(uuid())
+  commentId String
+  comment   BookingComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  fileName  String
+  mimeType  String
+  sizeBytes Int
+  data      Bytes
+  createdAt DateTime       @default(now())
+
+  @@index([commentId])
 }

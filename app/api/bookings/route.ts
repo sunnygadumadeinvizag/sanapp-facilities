@@ -85,7 +85,11 @@ const BOOKING_LIST_SELECT = {
   approvalRequestedAt: true,
   decidedAt: true,
   decisionNote: true,
+  decisionFileName: true,
+  decisionFileSize: true,
+  version: true,
   decidedBy: { select: { id: true, username: true, name: true, primaryRole: true } },
+  _count: { select: { comments: true } },
 };
 
 /**
@@ -211,11 +215,17 @@ async function formatBookingForViewer(
         ? `${b.decidedBy.name} (@${b.decidedBy.username})`
         : null,
     decisionNote: canViewPrivate ? (b.decisionNote ?? null) : null,
+    decisionFileName: canViewPrivate ? (b.decisionFileName ?? null) : null,
+    decisionFileSize: canViewPrivate ? (b.decisionFileSize ?? null) : null,
+    version: b.version,
+    commentCount: canViewPrivate ? (b._count?.comments ?? 0) : 0,
   };
 }
 
 /** Raised inside a booking transaction when the slot conflicts — maps to HTTP 409. */
 class SlotConflict extends Error {}
+class BookingLocked extends Error {}
+class VersionConflict extends Error {}
 
 /** True when PostgreSQL rejected the write via the no-overlap exclusion constraint. */
 function isExclusionViolation(e: unknown): boolean {
@@ -451,6 +461,7 @@ export async function POST(request: NextRequest) {
       "rollNumber",
       "natureOfAdmission",
       "specialization",
+      "expectedVersion",
     ]) {
       const v = form.get(key);
       if (v !== null && v !== undefined && typeof v === "string") body[key] = v;
@@ -798,6 +809,9 @@ export async function POST(request: NextRequest) {
       };
     });
   } catch (e) {
+    if (e instanceof BookingLocked || e instanceof VersionConflict) {
+      return NextResponse.json({ error: e.message }, { status: 409 });
+    }
     if (e instanceof SlotConflict || isExclusionViolation(e)) {
       const details = await conflictDetails(facilityId, startDate, endDate, startMin, endMin).catch(() => null);
       return NextResponse.json({ error: CONFLICT_MSG, conflict: details }, { status: 409 });
@@ -864,6 +878,7 @@ export async function PATCH(request: NextRequest) {
       "rollNumber",
       "natureOfAdmission",
       "specialization",
+      "expectedVersion",
     ]) {
       const v = form.get(key);
       if (v !== null && v !== undefined && typeof v === "string") body[key] = v;
@@ -890,12 +905,23 @@ export async function PATCH(request: NextRequest) {
 
   const id = String(body.id ?? "").trim();
   if (!id) return bad("id is required");
+  const rawExpectedVersion = body.expectedVersion;
+  const expectedVersion =
+    rawExpectedVersion !== undefined && rawExpectedVersion !== "" && Number.isInteger(Number(rawExpectedVersion))
+      ? Number(rawExpectedVersion)
+      : null;
 
   const booking = await prisma.booking.findUnique({ where: { id } });
   if (!booking) return bad("Booking not found", 404);
   if (booking.status === "CANCELLED") return bad("A cancelled booking cannot be edited", 409);
   if (booking.status === "REJECTED") {
     return bad("This request was declined — please make a new booking instead", 409);
+  }
+  if (booking.decidedAt !== null && user.role !== "ADMIN") {
+    return bad(
+      "This booking has already been decided and can no longer be edited. You can still post comments and file uploads on it.",
+      409
+    );
   }
 
   const canEdit = booking.userId === user.id || user.role === "ADMIN";
@@ -1042,6 +1068,23 @@ export async function PATCH(request: NextRequest) {
   try {
     updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Facility" WHERE id = ${facility.id} FOR UPDATE`;
+      const fresh = await tx.booking.findUnique({
+        where: { id },
+        select: { status: true, decidedAt: true, version: true },
+      });
+      if (!fresh || fresh.status === "CANCELLED" || fresh.status === "REJECTED") {
+        throw new BookingLocked("This booking is no longer editable.");
+      }
+      if (fresh.decidedAt !== null && user.role !== "ADMIN") {
+        throw new BookingLocked(
+          "An approver just acted on this booking while you were editing it. Edits are now locked — you can still post comments and file uploads on it."
+        );
+      }
+      if (expectedVersion !== null && fresh.version !== expectedVersion) {
+        throw new VersionConflict(
+          "This booking was updated or decided while you were editing it. Refresh to see the latest state."
+        );
+      }
       if (await hasConflict(tx, facility.id, startDate, endDate, startMin, endMin, id)) {
         throw new SlotConflict(CONFLICT_MSG);
       }
@@ -1071,6 +1114,7 @@ export async function PATCH(request: NextRequest) {
         startMin,
         endMin,
         purpose,
+        version: { increment: 1 },
         ...(labPatchUsername !== undefined ? { supervisorUsername: labPatchUsername } : {}),
         ...(labPatchName !== undefined ? { supervisorName: labPatchName } : {}),
         ...(labPatchDepartment !== undefined ? { department: labPatchDepartment } : {}),
@@ -1142,6 +1186,9 @@ export async function PATCH(request: NextRequest) {
       return saved;
     });
   } catch (e) {
+    if (e instanceof BookingLocked || e instanceof VersionConflict) {
+      return NextResponse.json({ error: e.message }, { status: 409 });
+    }
     if (e instanceof SlotConflict || isExclusionViolation(e)) {
       const details = await conflictDetails(booking.facilityId, startDate, endDate, startMin, endMin).catch(() => null);
       return NextResponse.json({ error: CONFLICT_MSG, conflict: details }, { status: 409 });

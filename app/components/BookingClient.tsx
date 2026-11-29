@@ -207,6 +207,7 @@ export type EditBookingInfo = {
   specialization?: string | null;
   /** Primary role of the person an ON_BEHALF booking was made for. */
   forPrimaryRole?: string | null;
+  version?: number;
 };
 
 export function BookingClient({
@@ -875,6 +876,9 @@ export function BookingClient({
           payload.set("isPublicPurpose", isPublicPurpose ? "1" : "0");
           payload.set("isPublicAttachment", isPublicAttachment ? "1" : "0");
           payload.set("needAvSupport", needAvSupport ? "1" : "0");
+          if (editBooking.version !== undefined) {
+            payload.set("expectedVersion", String(editBooking.version));
+          }
           if (isLabFacility) {
             payload.set("supervisorUsername", effectiveSupervisorUsername);
             payload.set("supervisorName", effectiveSupervisorName);
@@ -904,6 +908,7 @@ export function BookingClient({
                   isPublicPurpose,
                   isPublicAttachment,
                   needAvSupport,
+                  ...(editBooking.version !== undefined ? { expectedVersion: editBooking.version } : {}),
                   ...(isLabFacility
                     ? {
                         supervisorUsername: effectiveSupervisorUsername,

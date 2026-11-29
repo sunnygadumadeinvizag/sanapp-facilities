@@ -213,6 +213,10 @@ export type PendingApproval = {
   decidedAt: string | null;
   decidedBy: string | null;
   decisionNote: string | null;
+  decisionFileName: string | null;
+  decisionFileSize: number | null;
+  version: number;
+  commentCount: number;
 };
 
 function toPending(row: {
@@ -231,6 +235,9 @@ function toPending(row: {
   approvalRequestedAt: Date | null;
   decidedAt: Date | null;
   decisionNote: string | null;
+  decisionFileName: string | null;
+  decisionFileSize: number | null;
+  version: number;
   supervisorName: string | null;
   supervisorUsername: string | null;
   department: string | null;
@@ -238,6 +245,7 @@ function toPending(row: {
   user: { id: string; name: string; username: string } | null;
   forUser: { name: string; username: string } | null;
   decidedBy: { name: string } | null;
+  _count?: { comments: number };
 }): PendingApproval {
   return {
     id: row.id,
@@ -267,6 +275,10 @@ function toPending(row: {
     decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
     decidedBy: row.decidedBy?.name ?? null,
     decisionNote: row.decisionNote,
+    decisionFileName: row.decisionFileName ?? null,
+    decisionFileSize: row.decisionFileSize ?? null,
+    version: row.version,
+    commentCount: row._count?.comments ?? 0,
   };
 }
 
@@ -286,6 +298,9 @@ const APPROVAL_SELECT = {
   approvalRequestedAt: true,
   decidedAt: true,
   decisionNote: true,
+  decisionFileName: true,
+  decisionFileSize: true,
+  version: true,
   supervisorName: true,
   supervisorUsername: true,
   department: true,
@@ -293,6 +308,7 @@ const APPROVAL_SELECT = {
   user: { select: { id: true, name: true, username: true } },
   forUser: { select: { name: true, username: true } },
   decidedBy: { select: { name: true } },
+  _count: { select: { comments: true } },
 } as const;
 
 /** Bookings still waiting for a decision, oldest slot first. */
@@ -353,32 +369,24 @@ export async function pendingApprovalCount(
 
 export type DecideResult =
   | { ok: true; decision: "approve" | "decline"; bookings: PendingApproval[] }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; code?: string };
 
-/**
- * Approve or decline one request — every slot it was raised for at once.
- *
- * A request is one submission, so its slots are decided together: a
- * multi-slot request (say three separate ranges) is approved or declined as a
- * whole, never half-decided. All the ids must be slots of the same facility and
- * all must still be waiting.
- *
- * Approving flips the slots to CONFIRMED (the requester and the facility's
- * notifiers are told afterwards, by the caller); declining flips them to
- * REJECTED and releases the slots. Both record who decided and the optional
- * note, and append the decision to each slot's audit history.
- *
- * The slots have been held all along (a pending request blocks overlapping
- * bookings), so approving needs no extra conflict check — but the database
- * trigger is still the backstop and a violation is reported as a conflict.
- */
+export type DecisionFileInput = {
+  data: Uint8Array<ArrayBuffer>;
+  name: string;
+  mime: string;
+  size: number;
+};
+
 export async function decideBooking(opts: {
   bookingIds: string[];
   decision: "approve" | "decline";
   note?: string | null;
+  expectedVersions?: Record<string, number>;
+  decisionFile?: DecisionFileInput | null;
   actor: { id: string; name: string; username: string; role: string };
 }): Promise<DecideResult> {
-  const { decision, actor } = opts;
+  const { decision, actor, expectedVersions, decisionFile } = opts;
   const ids = [...new Set(opts.bookingIds.map((id) => String(id ?? "").trim()).filter(Boolean))];
   const note = (opts.note ?? "").trim().slice(0, 500) || null;
   if (ids.length === 0) {
@@ -430,24 +438,44 @@ export async function decideBooking(opts: {
 
   const status = decision === "approve" ? "CONFIRMED" : "REJECTED";
   class AlreadyDecided extends Error {}
+  class BookingModified extends Error {}
   try {
     await prisma.$transaction(async (tx) => {
       // Same facility-row lock the create/edit paths take: two approval people
-      // deciding at the same time (or a decision racing a new booking) serialise
-      // here, so the status re-check below cannot be out of date.
+      // deciding at the same time, or a decision racing a user edit, serialise
+      // here so status and version checks cannot be stale.
       await tx.$queryRaw`SELECT id FROM "Facility" WHERE id = ${facilityId} FOR UPDATE`;
       const stillWaiting = await tx.booking.findMany({
         where: { id: { in: pendingIds } },
-        select: { status: true },
+        select: { id: true, status: true, version: true },
       });
-      if (stillWaiting.some((r) => r.status !== "PENDING_APPROVAL")) {
-        // Another approver decided first — fail loudly instead of pretending
-        // this decision went through.
+      if (stillWaiting.length !== pendingIds.length || stillWaiting.some((r) => r.status !== "PENDING_APPROVAL")) {
         throw new AlreadyDecided();
+      }
+      if (expectedVersions) {
+        const modified = stillWaiting.some((r) => {
+          const expected = expectedVersions[r.id];
+          return typeof expected === "number" && r.version !== expected;
+        });
+        if (modified) throw new BookingModified();
       }
       const flipped = await tx.booking.updateMany({
         where: { id: { in: pendingIds }, status: "PENDING_APPROVAL" },
-        data: { status, decidedAt: new Date(), decidedById: actor.id, decisionNote: note },
+        data: {
+          status,
+          decidedAt: new Date(),
+          decidedById: actor.id,
+          decisionNote: note,
+          version: { increment: 1 },
+          ...(decisionFile
+            ? {
+                decisionFile: decisionFile.data,
+                decisionFileName: decisionFile.name,
+                decisionFileMime: decisionFile.mime,
+                decisionFileSize: decisionFile.size,
+              }
+            : {}),
+        },
       });
       if (flipped.count !== pendingIds.length) {
         throw new AlreadyDecided();
@@ -460,7 +488,9 @@ export async function decideBooking(opts: {
             actorId: actor.id,
             actorName: actor.name,
             actorUsername: actor.username,
-            reason: note,
+            reason: decisionFile
+              ? `${note ? `${note} · ` : ""}Attached file: ${decisionFile.name}`
+              : note,
           },
         });
       }
@@ -470,7 +500,17 @@ export async function decideBooking(opts: {
       return {
         ok: false,
         status: 409,
-        error: "This request has already been decided by someone else",
+        code: "ALREADY_DECIDED",
+        error: "This request has already been decided or cancelled",
+      };
+    }
+    if (e instanceof BookingModified) {
+      return {
+        ok: false,
+        status: 409,
+        code: "BOOKING_MODIFIED",
+        error:
+          "The requester edited this booking while you were reviewing it. The queue has been refreshed — please review the updated details before deciding.",
       };
     }
     const message = String((e as { message?: unknown })?.message ?? "");

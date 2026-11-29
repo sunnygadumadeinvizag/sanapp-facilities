@@ -1,7 +1,8 @@
 "use client";
 import { apiPath } from "sanapp-common-ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarClock, Clock, FileText, Headphones, History, Loader2, Pencil, Search, Trash2 } from "lucide-react";
+import { CalendarClock, Clock, FileText, Headphones, History, Loader2, MessageSquare, Paperclip, Pencil, Search, Trash2 } from "lucide-react";
+import { BookingCommentsDialog } from "./BookingCommentsDialog";
 import { eventLabel } from "@/lib/labels";
 import {
   Dialog,
@@ -50,6 +51,9 @@ export type MyBooking = {
   decidedAt?: string | null;
   decidedBy?: string | null;
   decisionNote?: string | null;
+  decisionFileName?: string | null;
+  decisionFileSize?: number | null;
+  commentCount?: number;
   facility: { id: string; name: string; building: { id: string; name: string } };
   user?: { id: string; username: string; name: string; primaryRole?: string | null };
   forUser: { id: string; username: string; name: string; primaryRole?: string | null } | null;
@@ -85,6 +89,7 @@ export function MyBookingsClient({ today, canEdit }: { today: string; canEdit: b
   const [cancelTargetIds, setCancelTargetIds] = useState<string[] | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [historyCode, setHistoryCode] = useState<string | null>(null);
+  const [commentTarget, setCommentTarget] = useState<{ id: string; title: string } | null>(null);
 
   // Debounce the search box so we don't hit the API on every keystroke.
   useEffect(() => {
@@ -298,6 +303,7 @@ export function MyBookingsClient({ today, canEdit }: { today: string; canEdit: b
                   onToggle={toggle}
                   onCancel={(id) => requestCancel([id])}
                   onHistory={(code) => setHistoryCode(code)}
+                  onComments={(id, title) => setCommentTarget({ id, title })}
                 />
               ))
             : pagedSlots.map((b) => (
@@ -311,6 +317,7 @@ export function MyBookingsClient({ today, canEdit }: { today: string; canEdit: b
                   onToggle={toggle}
                   onCancel={(id) => requestCancel([id])}
                   onHistory={(code) => setHistoryCode(code)}
+                  onComments={(id, title) => setCommentTarget({ id, title })}
                 />
               ))}
         </div>
@@ -356,6 +363,14 @@ export function MyBookingsClient({ today, canEdit }: { today: string; canEdit: b
         onClose={() => setHistoryCode(null)}
       />
 
+      {/* Comments & decision attachments */}
+      <BookingCommentsDialog
+        bookingId={commentTarget?.id ?? null}
+        title={commentTarget?.title}
+        onClose={() => setCommentTarget(null)}
+        onChanged={() => void load()}
+      />
+
       {/* Cancel Confirmation Modal */}
       <CancelBookingModal
         open={cancelTargetIds !== null}
@@ -381,6 +396,7 @@ function BookingGroupCard({
   onToggle,
   onCancel,
   onHistory,
+  onComments,
 }: {
   group: BookingGroup;
   tab: string;
@@ -390,6 +406,7 @@ function BookingGroupCard({
   onToggle: (id: string) => void;
   onCancel: (id: string) => void;
   onHistory: (code: string) => void;
+  onComments: (id: string, title: string) => void;
 }) {
   const first = group.slots[0];
   const totalMin = group.slots.reduce((acc, b) => acc + slotDurationMin(b.date, b.startMin, b.endDate, b.endMin), 0);
@@ -441,6 +458,28 @@ function BookingGroupCard({
             >
               <History className="h-3.5 w-3.5" />
             </Button>
+            {(first.decidedAt || first.decisionFileName || (first.commentCount ?? 0) > 0) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 px-2 text-xs"
+                onClick={() => onComments(first.id, `${first.facility.name} (${first.code})`)}
+              >
+                <MessageSquare className="h-3 w-3" />
+                Comments &amp; Files
+                {(first.commentCount ?? 0) > 0 ? ` (${first.commentCount})` : ""}
+              </Button>
+            )}
+            {first.decisionFileName && (
+              <a
+                href={apiPath(`/api/bookings/${first.id}/decision-file`)}
+                className="inline-flex items-center gap-1 rounded border bg-muted/40 px-2 py-0.5 text-xs font-medium text-primary hover:bg-muted"
+              >
+                <Paperclip className="h-3 w-3" />
+                {first.decisionFileName}
+              </a>
+            )}
           </div>
 
           <div className="mt-2 flex flex-col gap-1.5">
@@ -500,7 +539,7 @@ function BookingGroupCard({
                         aria-label={`Select ${b.facility.name} slot ${fmtSlotRange(b.date, b.startMin, b.endDate, b.endMin)}`}
                       />
                     )}
-                    {cancellable.some((c) => c.id === b.id) && canEdit && (
+                    {cancellable.some((c) => c.id === b.id) && canEdit && !b.decidedAt && (
                       <Button
                         variant="outline"
                         size="icon"
@@ -552,6 +591,7 @@ function SlotCard({
   onToggle,
   onCancel,
   onHistory,
+  onComments,
 }: {
   b: MyBooking;
   tab: string;
@@ -561,6 +601,7 @@ function SlotCard({
   onToggle: (id: string) => void;
   onCancel: (id: string) => void;
   onHistory: (code: string) => void;
+  onComments: (id: string, title: string) => void;
 }) {
   const badge = TYPE_BADGE[b.type];
   const dur = slotDurationMin(b.date, b.startMin, b.endDate, b.endMin);
@@ -666,7 +707,29 @@ function SlotCard({
                 </a>
               </Button>
             )}
-            {cancellable && canEdit && (
+            {b.decisionFileName && (
+              <a
+                href={apiPath(`/api/bookings/${b.id}/decision-file`)}
+                className="inline-flex items-center gap-1 rounded border bg-muted/40 px-2 py-0.5 text-xs font-medium text-primary hover:bg-muted"
+              >
+                <Paperclip className="h-3 w-3" />
+                {b.decisionFileName}
+              </a>
+            )}
+            {(b.decidedAt || b.decisionFileName || (b.commentCount ?? 0) > 0) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1 px-2 text-xs"
+                onClick={() => onComments(b.id, `${b.facility.name} (${b.code})`)}
+              >
+                <MessageSquare className="h-3 w-3" />
+                Comments &amp; Files
+                {(b.commentCount ?? 0) > 0 ? ` (${b.commentCount})` : ""}
+              </Button>
+            )}
+            {cancellable && canEdit && !b.decidedAt && (
               <Button
                 variant="outline"
                 size="icon"

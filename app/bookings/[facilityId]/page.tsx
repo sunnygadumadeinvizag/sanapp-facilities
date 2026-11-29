@@ -89,6 +89,7 @@ export default async function BookPage({
     natureOfAdmission: string | null;
     specialization: string | null;
     forPrimaryRole: string | null;
+    version: number;
   } | null = null;
   if (editId) {
     const b = await prisma.booking.findUnique({
@@ -115,6 +116,8 @@ export default async function BookPage({
         rollNumber: true,
         natureOfAdmission: true,
         specialization: true,
+        decidedAt: true,
+        version: true,
         forUser: { select: { primaryRole: true } },
       },
     });
@@ -122,6 +125,7 @@ export default async function BookPage({
       b &&
       b.facilityId === facility.id &&
       (b.status === "CONFIRMED" || b.status === "PENDING_APPROVAL") &&
+      (b.decidedAt === null || local?.role === "ADMIN") &&
       (b.userId === local?.id || local?.role === "ADMIN" || b.forUserId === local?.id)
     ) {
       editBooking = {
@@ -144,6 +148,7 @@ export default async function BookPage({
         natureOfAdmission: b.natureOfAdmission,
         specialization: b.specialization,
         forPrimaryRole: b.forUser?.primaryRole ?? null,
+        version: b.version,
       };
     }
   }

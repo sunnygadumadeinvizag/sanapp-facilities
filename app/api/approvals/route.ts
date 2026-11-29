@@ -6,7 +6,10 @@ import {
   decidableFacilityIds,
   listPendingApprovals,
   listRecentDecisions,
+  type DecisionFileInput,
 } from "@/lib/approval";
+
+const MAX_DECISION_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 import { sendApprovalMail } from "@/lib/approval-mail";
 import { sendBookingDigest, type NotifyBooking } from "@/lib/notify";
 
@@ -64,20 +67,87 @@ export async function POST(request: NextRequest) {
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const body = await request.json().catch(() => ({} as Record<string, unknown>));
-  const decision = body.decision === "decline" ? "decline" : "approve";
-  const note = typeof body.note === "string" ? body.note : null;
-  const bookingIds = Array.isArray(body.bookingIds)
-    ? (body.bookingIds as unknown[]).map((v) => String(v ?? ""))
-    : typeof body.bookingId === "string"
-      ? [body.bookingId]
-      : [];
+  let decision: "approve" | "decline" = "approve";
+  let note: string | null = null;
+  let bookingIds: string[] = [];
+  let expectedVersions: Record<string, number> | undefined;
+  let decisionFile: DecisionFileInput | null = null;
+
+  const ct = request.headers.get("content-type") ?? "";
+  if (ct.includes("multipart/form-data")) {
+    const form = await request.formData();
+    decision = form.get("decision") === "decline" ? "decline" : "approve";
+    const rawNote = form.get("note");
+    note = typeof rawNote === "string" ? rawNote : null;
+    const rawIds = form.get("bookingIds");
+    if (typeof rawIds === "string") {
+      try {
+        const parsed = JSON.parse(rawIds);
+        if (Array.isArray(parsed)) bookingIds = parsed.map((v) => String(v ?? ""));
+      } catch {
+        bookingIds = rawIds.split(",").map((v) => v.trim()).filter(Boolean);
+      }
+    }
+    const rawVersions = form.get("expectedVersions");
+    if (typeof rawVersions === "string" && rawVersions.trim()) {
+      try {
+        const parsed = JSON.parse(rawVersions);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          expectedVersions = {};
+          for (const [k, v] of Object.entries(parsed)) {
+            if (typeof v === "number" && Number.isInteger(v)) expectedVersions[k] = v;
+          }
+        }
+      } catch {
+        // ignore malformed optional version map
+      }
+    }
+    const file = form.get("file");
+    if (file && typeof file !== "string" && file.size > 0) {
+      if (file.size > MAX_DECISION_FILE_BYTES) {
+        return NextResponse.json(
+          { error: "Uploaded file must be 5 MB or smaller" },
+          { status: 400 }
+        );
+      }
+      const ab = await file.arrayBuffer();
+      const bytes = new Uint8Array(new ArrayBuffer(ab.byteLength));
+      bytes.set(new Uint8Array(ab));
+      decisionFile = {
+        data: bytes,
+        name: file.name || "attachment",
+        mime: file.type || "application/octet-stream",
+        size: bytes.byteLength,
+      };
+    }
+  } else {
+    const body = await request.json().catch(() => ({} as Record<string, unknown>));
+    decision = body.decision === "decline" ? "decline" : "approve";
+    note = typeof body.note === "string" ? body.note : null;
+    bookingIds = Array.isArray(body.bookingIds)
+      ? (body.bookingIds as unknown[]).map((v) => String(v ?? ""))
+      : typeof body.bookingId === "string"
+        ? [body.bookingId]
+        : [];
+    if (
+      body.expectedVersions &&
+      typeof body.expectedVersions === "object" &&
+      !Array.isArray(body.expectedVersions)
+    ) {
+      expectedVersions = {};
+      for (const [k, v] of Object.entries(body.expectedVersions as Record<string, unknown>)) {
+        if (typeof v === "number" && Number.isInteger(v)) expectedVersions[k] = v;
+      }
+    }
+  }
 
   const admin = await isAdminSession();
   const result = await decideBooking({
     bookingIds,
     decision,
     note,
+    expectedVersions,
+    decisionFile,
     actor: {
       id: user.id,
       name: user.name,
@@ -86,7 +156,10 @@ export async function POST(request: NextRequest) {
     },
   });
   if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: result.status });
+    return NextResponse.json(
+      { error: result.error, ...(result.code ? { code: result.code } : {}) },
+      { status: result.status }
+    );
   }
 
   // Tell the requester the outcome — always, whatever the facility's notifier
