@@ -1,98 +1,157 @@
 "use client";
 
 import * as React from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronsUpDown, Loader2, Search, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export type SearchableSelectOption = {
   value: string;
   label: string;
-  /** Short secondary text pinned to the right of the row (e.g. a username). */
+  /** Secondary description / metadata shown muted beside or below the label. */
+  description?: string;
+  /** Backwards-compatible alias for `description`. */
   hint?: string;
-  /** Extra text the search should match but which is not displayed. */
+  /** Extra hidden keywords included when filtering. */
   keywords?: string;
+  disabled?: boolean;
 };
 
-type SearchableSelectProps = {
+export type ComboboxOption = SearchableSelectOption;
+
+export type SearchableSelectProps = {
   options: SearchableSelectOption[];
   value?: string;
-  onValueChange: (value: string) => void;
+  defaultValue?: string;
+  onValueChange?: (value: string) => void;
+  /** Alias for `onValueChange` (matches academics `SearchableCombobox`). */
+  onChange?: (value: string) => void;
+  name?: string;
   placeholder?: string;
   searchPlaceholder?: string;
   emptyText?: string;
+  clearable?: boolean;
   disabled?: boolean;
+  required?: boolean;
+  loading?: boolean;
+  onSearchChange?: (query: string) => void;
+  maxResults?: number;
+  searchThreshold?: number;
+  autoSubmit?: boolean;
   id?: string;
   className?: string;
   contentClassName?: string;
-  /**
-   * Long lists get a type-to-filter box; short ones stay a plain dropdown.
-   * The box appears once the list holds at least this many options.
-   */
-  searchThreshold?: number;
   "aria-label"?: string;
 };
 
 /**
- * Dropdown that adds a type-to-filter box when the list is long.
- *
- * Built on the Popover primitive this app already depends on (no new package)
- * and styled to match `Select`, so the two can be swapped for one another.
- * Keyboard: ↑/↓ move, Enter selects, Escape closes, Home/End jump.
+ * Unified Searchable Dropdown aligned with academics-management-system's
+ * SearchableCombobox: clean shadcn Button trigger, live search input,
+ * scrollable option list, keyboard navigation, and optional form integration.
  */
 export function SearchableSelect({
   options,
-  value,
+  value: controlledValue,
+  defaultValue,
   onValueChange,
-  placeholder = "Select…",
-  searchPlaceholder = "Search…",
-  emptyText = "No matches",
+  onChange,
+  name,
+  placeholder = "Select...",
+  searchPlaceholder = "Search...",
+  emptyText = "No results found.",
+  clearable = false,
   disabled = false,
+  required = false,
+  loading = false,
+  onSearchChange,
+  maxResults = 100,
+  searchThreshold = 0,
+  autoSubmit = false,
   id,
   className,
   contentClassName,
-  searchThreshold = 8,
   "aria-label": ariaLabel,
 }: SearchableSelectProps) {
+  const isControlled = controlledValue !== undefined;
+  const [internalValue, setInternalValue] = React.useState(defaultValue ?? "");
+  const currentValue = isControlled ? controlledValue : internalValue;
+
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [active, setActive] = React.useState(0);
+
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
+  const formInputRef = React.useRef<HTMLInputElement>(null);
   const listId = `${React.useId()}-list`;
 
+  React.useEffect(() => {
+    if (!isControlled && defaultValue !== undefined) {
+      setInternalValue(defaultValue);
+    }
+  }, [defaultValue, isControlled]);
+
   const withSearch = options.length >= searchThreshold;
-  const selected = options.find((option) => option.value === value);
+  const selected = React.useMemo(
+    () => options.find((o) => o.value === currentValue),
+    [options, currentValue]
+  );
 
   const filtered = React.useMemo(() => {
-    if (!withSearch || !query.trim()) return options;
-    const needle = query.trim().toLowerCase();
-    return options.filter((option) =>
-      `${option.label} ${option.hint ?? ""} ${option.keywords ?? ""}`.toLowerCase().includes(needle)
-    );
-  }, [options, query, withSearch]);
+    const q = query.trim().toLowerCase();
+    const list =
+      withSearch && q
+        ? options.filter((o) =>
+            `${o.label} ${o.description ?? ""} ${o.hint ?? ""} ${o.keywords ?? ""}`
+              .toLowerCase()
+              .includes(q)
+          )
+        : options;
+    return list.slice(0, maxResults);
+  }, [options, query, withSearch, maxResults]);
 
-  // Fresh query + highlight every time the dropdown opens.
-  React.useEffect(() => {
-    if (!open) setQuery("");
-  }, [open]);
+  const handleOpenChange = (next: boolean) => {
+    if (disabled && next) return;
+    setOpen(next);
+    if (!next) {
+      setQuery("");
+    } else {
+      const idx = filtered.findIndex((o) => o.value === currentValue);
+      setActive(idx >= 0 ? idx : 0);
+    }
+  };
+
   React.useEffect(() => {
     setActive(0);
-  }, [query, open]);
+  }, [query]);
 
-  // Keep the highlighted row in view while arrowing.
   React.useEffect(() => {
     if (!open) return;
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-index="${active}"]`)
+      ?.scrollIntoView({ block: "nearest" });
   }, [active, open, filtered.length]);
 
-  function choose(option: SearchableSelectOption | undefined) {
-    if (!option) return;
-    onValueChange(option.value);
-    setOpen(false);
-  }
+  const emitChange = (nextVal: string) => {
+    if (!isControlled) setInternalValue(nextVal);
+    onValueChange?.(nextVal);
+    onChange?.(nextVal);
+    if (autoSubmit) {
+      setTimeout(() => {
+        formInputRef.current?.form?.requestSubmit();
+      }, 30);
+    }
+  };
 
-  function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+  const selectOption = (option: SearchableSelectOption | undefined) => {
+    if (!option || option.disabled) return;
+    emitChange(option.value);
+    handleOpenChange(false);
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setActive((i) => Math.min(i + 1, Math.max(filtered.length - 1, 0)));
@@ -107,24 +166,26 @@ export function SearchableSelect({
       setActive(Math.max(filtered.length - 1, 0));
     } else if (event.key === "Enter") {
       event.preventDefault();
-      choose(filtered[active]);
+      const target =
+        filtered[active] && !filtered[active].disabled
+          ? filtered[active]
+          : filtered.find((o) => !o.disabled);
+      selectOption(target);
     } else if (event.key === "Escape") {
       event.preventDefault();
-      setOpen(false);
+      handleOpenChange(false);
     }
-  }
+  };
 
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (!disabled) setOpen(next);
-      }}
-    >
+  const selectedMeta = selected?.description ?? selected?.hint;
+
+  const trigger = (
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
-        <button
+        <Button
           type="button"
           id={id}
+          variant="outline"
           role="combobox"
           aria-expanded={open}
           aria-haspopup="listbox"
@@ -132,42 +193,80 @@ export function SearchableSelect({
           aria-label={ariaLabel}
           disabled={disabled}
           className={cn(
-            "flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-card px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+            "w-full justify-between font-normal text-left px-3",
+            !selected && "text-muted-foreground",
             className
           )}
         >
-          <span className={cn("min-w-0 truncate", !selected && "text-muted-foreground")}>
-            {selected ? selected.label : placeholder}
+          <span className="flex min-w-0 items-center truncate">
+            {selected ? (
+              <>
+                <span className="truncate font-medium text-foreground">{selected.label}</span>
+                {selectedMeta ? (
+                  <span className="ml-2 hidden truncate text-xs text-muted-foreground sm:inline">
+                    {selectedMeta}
+                  </span>
+                ) : null}
+              </>
+            ) : (
+              <span className="truncate text-muted-foreground">{placeholder}</span>
+            )}
           </span>
-          <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
-        </button>
+          <span className="ml-2 flex shrink-0 items-center gap-1">
+            {clearable && selected && currentValue !== "" ? (
+              <span
+                role="button"
+                tabIndex={-1}
+                aria-label="Clear selection"
+                className="rounded-sm p-0.5 hover:bg-muted"
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  emitChange("");
+                }}
+              >
+                <X className="h-3.5 w-3.5 text-muted-foreground" />
+              </span>
+            ) : null}
+            <ChevronsUpDown className="h-4 w-4 opacity-50" />
+          </span>
+        </Button>
       </PopoverTrigger>
       <PopoverContent
-        align="start"
         className={cn(
-          "w-[var(--radix-popover-trigger-width)] min-w-[12rem] overflow-hidden rounded-md border p-0 shadow-md",
+          "w-[var(--radix-popover-trigger-width)] min-w-[260px] p-0",
           contentClassName
         )}
+        align="start"
         onOpenAutoFocus={(event) => {
-          // Focus the search box when there is one, else the list itself.
           event.preventDefault();
           (withSearch ? inputRef.current : listRef.current)?.focus();
         }}
-        onKeyDown={onKeyDown}
+        onKeyDown={handleKeyDown}
       >
         {withSearch ? (
-          <div className="flex items-center gap-2 border-b px-3 py-2">
-            <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <input
-              ref={inputRef}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={searchPlaceholder}
-              aria-label={searchPlaceholder}
-              aria-autocomplete="list"
-              aria-controls={listId}
-              className="h-5 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-            />
+          <div className="border-b border-border p-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                ref={inputRef}
+                autoFocus
+                className="h-9 pl-8"
+                placeholder={searchPlaceholder}
+                aria-label={searchPlaceholder}
+                aria-autocomplete="list"
+                aria-controls={listId}
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  onSearchChange?.(e.target.value);
+                }}
+              />
+            </div>
           </div>
         ) : null}
 
@@ -176,41 +275,79 @@ export function SearchableSelect({
           id={listId}
           role="listbox"
           tabIndex={-1}
-          className="max-h-72 overflow-y-auto p-1 outline-none"
+          className="max-h-64 overflow-y-auto p-1 outline-none"
         >
-          {filtered.length === 0 ? (
-            <div className="px-3 py-6 text-center text-xs text-muted-foreground">
-              {query.trim() ? `No matches for “${query.trim()}”` : emptyText}
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 px-3 py-6 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading...
             </div>
+          ) : filtered.length === 0 ? (
+            <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+              {query.trim() ? `No matches for "${query.trim()}"` : emptyText}
+            </p>
           ) : (
-            filtered.map((option, index) => {
-              const isSelected = option.value === value;
-              return (
-                <div
-                  key={option.value}
-                  data-index={index}
-                  role="option"
-                  aria-selected={isSelected}
-                  onMouseEnter={() => setActive(index)}
-                  onClick={() => choose(option)}
-                  className={cn(
-                    "relative flex w-full cursor-pointer select-none items-center gap-2 rounded-sm py-1.5 pl-2 pr-8 text-sm",
-                    index === active && "bg-secondary text-foreground"
-                  )}
-                >
-                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                  {option.hint ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">{option.hint}</span>
-                  ) : null}
-                  <span className="absolute right-2 flex h-3.5 w-3.5 items-center justify-center">
-                    {isSelected ? <Check className="h-4 w-4" /> : null}
-                  </span>
-                </div>
-              );
-            })
+            <>
+              {filtered.map((option, index) => {
+                const isSelected = option.value === currentValue;
+                const meta = option.description ?? option.hint;
+                return (
+                  <button
+                    key={`${option.value}-${index}`}
+                    data-index={index}
+                    disabled={option.disabled}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onMouseEnter={() => setActive(index)}
+                    onClick={() => selectOption(option)}
+                    className={cn(
+                      "flex w-full items-start justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground",
+                      (isSelected || index === active) && "bg-accent text-accent-foreground",
+                      option.disabled && "cursor-not-allowed opacity-50"
+                    )}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{option.label}</span>
+                      {meta ? (
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {meta}
+                        </span>
+                      ) : null}
+                    </span>
+                    {isSelected ? <Check className="mt-0.5 h-4 w-4 shrink-0" /> : null}
+                  </button>
+                );
+              })}
+              {options.length > maxResults && query.trim() === "" ? (
+                <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                  Type to search among all {options.length} entries
+                </p>
+              ) : null}
+            </>
           )}
         </div>
       </PopoverContent>
     </Popover>
   );
+
+  if (!name) return trigger;
+
+  return (
+    <div className="relative w-full">
+      <input
+        ref={formInputRef}
+        type="text"
+        tabIndex={-1}
+        aria-hidden="true"
+        name={name}
+        value={currentValue}
+        required={required}
+        onChange={() => {}}
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-px w-full opacity-0"
+      />
+      {trigger}
+    </div>
+  );
 }
+
+export { SearchableSelect as SearchableCombobox };
