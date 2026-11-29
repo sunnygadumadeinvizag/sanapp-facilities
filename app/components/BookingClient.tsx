@@ -220,6 +220,7 @@ export function BookingClient({
   avSupportRequired = false,
   canManage = false,
   eligible,
+  deniedByOverride = false,
   nowMin = 0,
   maxMinutes = null,
   buildingMaxMinutes = null,
@@ -241,6 +242,7 @@ export function BookingClient({
   todaySlots: SlotItem[];
   me: BookingMe;
   eligible: boolean;
+  deniedByOverride?: boolean;
   nowMin?: number;
   maxMinutes?: number | null;
   buildingMaxMinutes?: number | null;
@@ -1111,10 +1113,16 @@ export function BookingClient({
       </div>
 
       {!eligible && (
-        <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          This facility is restricted to specific primary roles. Your role ({me.primaryRole ? primaryRoleLabel(me.primaryRole) : "not set"}) is not
-          in the allowed list.
-          {canPoc ? " As the POC of this facility you can still block a slot for an eligible user." : ""}
+        <div
+          className={
+            deniedByOverride
+              ? "mt-3 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800"
+              : "mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+          }
+        >
+          {deniedByOverride
+            ? "Your booking access for this facility has been restricted by the app administrator. You cannot book slots or block slots for other users here."
+            : `This facility is restricted to specific primary roles. Your role (${me.primaryRole ? primaryRoleLabel(me.primaryRole) : "not set"}) is not in the allowed list.${canBlockFor ? " As the POC of this facility you can still block a slot for an eligible user." : ""}`}
         </div>
       )}
 
@@ -1837,7 +1845,7 @@ export function BookingClient({
               type="button"
               className="w-full sm:w-auto sm:min-w-[240px]"
               onClick={submit}
-              disabled={busy}
+              disabled={busy || (!editBooking && !eligible && !canBlockFor)}
             >
               {busy
                 ? "Saving…"

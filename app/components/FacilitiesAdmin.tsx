@@ -38,6 +38,11 @@ type Facility = {
   description: string | null;
   capacity: number | null;
   allowedRoles: string[];
+  blockedRoles: string[];
+  blockedUsernames: string[];
+  noBlockForOthers: boolean;
+  noBlockForOthersRoles: string[];
+  noBlockForOthersUsernames: string[];
   maxMinutes: number | null;
   roleLimits: RoleLimit[];
   hasAvSupport: boolean;
@@ -178,6 +183,11 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
                 description: f.description ?? null,
                 capacity: f.capacity ?? null,
                 allowedRoles: Array.isArray(f.allowedRoles) ? f.allowedRoles : [],
+                blockedRoles: Array.isArray(f.blockedRoles) ? f.blockedRoles : [],
+                blockedUsernames: Array.isArray(f.blockedUsernames) ? f.blockedUsernames : [],
+                noBlockForOthers: Boolean(f.noBlockForOthers),
+                noBlockForOthersRoles: Array.isArray(f.noBlockForOthersRoles) ? f.noBlockForOthersRoles : [],
+                noBlockForOthersUsernames: Array.isArray(f.noBlockForOthersUsernames) ? f.noBlockForOthersUsernames : [],
                 maxMinutes: f.maxMinutes ?? null,
                 roleLimits: Array.isArray(f.roleLimits) ? f.roleLimits : [],
                 hasAvSupport: Boolean(f.hasAvSupport),
@@ -208,6 +218,11 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
   const [description, setDescription] = useState("");
   const [capacity, setCapacity] = useState("");
   const [allowedRoles, setAllowedRoles] = useState<string[]>([]);
+  const [blockedRoles, setBlockedRoles] = useState<string[]>([]);
+  const [blockedUsernames, setBlockedUsernames] = useState<string[]>([]);
+  const [noBlockForOthers, setNoBlockForOthers] = useState(false);
+  const [noBlockForOthersRoles, setNoBlockForOthersRoles] = useState<string[]>([]);
+  const [noBlockForOthersUsernames, setNoBlockForOthersUsernames] = useState<string[]>([]);
   const [maxMinutes, setMaxMinutes] = useState("");
   const [roleLimits, setRoleLimits] = useState<Record<string, string>>({});
   const [hasAvSupport, setHasAvSupport] = useState(false);
@@ -258,6 +273,14 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
     setAllowedRoles((prev) => (prev.includes(r) ? prev.filter((x) => x !== r) : [...prev, r]));
   }
 
+  function toggleBlockedRole(r: string) {
+    setBlockedRoles((prev) => (prev.includes(r) ? prev.filter((x) => x !== r) : [...prev, r]));
+  }
+
+  function toggleNoBlockRole(r: string) {
+    setNoBlockForOthersRoles((prev) => (prev.includes(r) ? prev.filter((x) => x !== r) : [...prev, r]));
+  }
+
   async function create(e: React.FormEvent) {
     e.preventDefault();
     const res = await fetch(apiPath("/api/facilities"), {
@@ -269,6 +292,11 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
         description: description.trim() || null,
         capacity: capacity ? Number(capacity) : null,
         allowedRoles,
+        blockedRoles,
+        blockedUsernames,
+        noBlockForOthers,
+        noBlockForOthersRoles,
+        noBlockForOthersUsernames,
         maxMinutes: maxMinutes === "" ? null : Number(maxMinutes),
         hasAvSupport,
         isLab,
@@ -292,7 +320,10 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
     const data = await res.json();
     if (!res.ok) return setError(data.error ?? "Could not create facility");
     setError(null);
-    setName(""); setDescription(""); setCapacity(""); setAllowedRoles([]); setMaxMinutes(""); setRoleLimits({}); setHasAvSupport(false);
+    setName(""); setDescription(""); setCapacity(""); setAllowedRoles([]);
+    setBlockedRoles([]); setBlockedUsernames([]); setNoBlockForOthers(false);
+    setNoBlockForOthersRoles([]); setNoBlockForOthersUsernames([]);
+    setMaxMinutes(""); setRoleLimits({}); setHasAvSupport(false);
     setIsLab(false); setAvSupportRequired(false); setActive(true);
     setNotifyOnSlotBooked(false); setNotifyOnAvChange(false);
     setNotifyBookingUser(false); setNotifyForUser(false); setNotifyApproverOnRequest(true); setNotifyEmails("");
@@ -346,6 +377,11 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
       description: f.description ?? "",
       capacity: f.capacity ? String(f.capacity) : "",
       allowedRoles: f.allowedRoles,
+      blockedRoles: f.blockedRoles,
+      blockedUsernames: f.blockedUsernames,
+      noBlockForOthers: f.noBlockForOthers,
+      noBlockForOthersRoles: f.noBlockForOthersRoles,
+      noBlockForOthersUsernames: f.noBlockForOthersUsernames,
       maxMinutes: f.maxMinutes ? String(f.maxMinutes) : "",
       hasAvSupport: f.hasAvSupport,
       isLab: f.isLab,
@@ -370,6 +406,15 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
       description: String(editForm.description ?? "").trim() || null,
       capacity: editForm.capacity === "" ? null : Number(editForm.capacity),
       allowedRoles: Array.isArray(editForm.allowedRoles) ? editForm.allowedRoles : f.allowedRoles,
+      blockedRoles: Array.isArray(editForm.blockedRoles) ? editForm.blockedRoles : f.blockedRoles,
+      blockedUsernames: Array.isArray(editForm.blockedUsernames) ? editForm.blockedUsernames : f.blockedUsernames,
+      noBlockForOthers: Boolean(editForm.noBlockForOthers),
+      noBlockForOthersRoles: Array.isArray(editForm.noBlockForOthersRoles)
+        ? editForm.noBlockForOthersRoles
+        : f.noBlockForOthersRoles,
+      noBlockForOthersUsernames: Array.isArray(editForm.noBlockForOthersUsernames)
+        ? editForm.noBlockForOthersUsernames
+        : f.noBlockForOthersUsernames,
       maxMinutes: editForm.maxMinutes === "" || editForm.maxMinutes === null ? null : Number(editForm.maxMinutes),
       hasAvSupport: Boolean(editForm.hasAvSupport),
       isLab: Boolean(editForm.isLab),
@@ -453,6 +498,72 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
                     {PRIMARY_ROLE_LABELS[r] ?? r}
                   </label>
                 ))}
+              </div>
+            </div>
+            <div className="rounded-md border border-amber-200 bg-amber-50/40 p-3 grid gap-3">
+              <div>
+                <Label className="text-sm font-semibold">Access overrides</Label>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Override role access for specific users or roles on this facility.
+                </p>
+              </div>
+              <div className="grid gap-2">
+                <Label className="text-xs font-medium">
+                  Deny booking access (cannot book for self or block for others)
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Users or roles added here cannot book slots for themselves or block slots for others, even if their primary role is allowed above.
+                </p>
+                <div className="flex flex-wrap gap-4">
+                  {PRIMARY_ROLES.map((r) => (
+                    <label key={r} className="flex items-center gap-2 text-xs">
+                      <Checkbox checked={blockedRoles.includes(r)} onCheckedChange={() => toggleBlockedRole(r)} />
+                      {PRIMARY_ROLE_LABELS[r] ?? r}
+                    </label>
+                  ))}
+                </div>
+                <PeoplePicker
+                  ariaLabel="Users denied booking access"
+                  placeholder="Search and pick users to deny booking access…"
+                  value={blockedUsernames}
+                  onChange={setBlockedUsernames}
+                />
+              </div>
+              <div className="grid gap-2 border-t pt-2.5">
+                <label className="flex items-start gap-2.5 text-sm font-medium cursor-pointer">
+                  <Checkbox
+                    checked={noBlockForOthers}
+                    onCheckedChange={(v) => setNoBlockForOthers(v === true)}
+                    className="mt-0.5"
+                  />
+                  <div>
+                    <span>Disable &ldquo;Block for another user&rdquo; option</span>
+                    <p className="text-xs text-muted-foreground font-normal mt-0.5">
+                      Leave roles &amp; users empty to disable &ldquo;Block for another user&rdquo; for everyone (except App Admin), or select specific roles/users to restrict only them.
+                    </p>
+                  </div>
+                </label>
+                {noBlockForOthers && (
+                  <div className="grid gap-2 pl-6">
+                    <div className="flex flex-wrap gap-4">
+                      {PRIMARY_ROLES.map((r) => (
+                        <label key={r} className="flex items-center gap-2 text-xs">
+                          <Checkbox
+                            checked={noBlockForOthersRoles.includes(r)}
+                            onCheckedChange={() => toggleNoBlockRole(r)}
+                          />
+                          {PRIMARY_ROLE_LABELS[r] ?? r}
+                        </label>
+                      ))}
+                    </div>
+                    <PeoplePicker
+                      ariaLabel="Users restricted from blocking for others"
+                      placeholder="Search and pick users who cannot block slots for others…"
+                      value={noBlockForOthersUsernames}
+                      onChange={setNoBlockForOthersUsernames}
+                    />
+                  </div>
+                )}
               </div>
             </div>
             <div className="grid gap-1.5">
@@ -762,6 +873,26 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
                     ) : (
                       f.allowedRoles.map((r) => <Badge key={r} variant="secondary">{PRIMARY_ROLE_LABELS[r] ?? r}</Badge>)
                     )}
+                    {(f.blockedRoles.length > 0 || f.blockedUsernames.length > 0) && (
+                      <Badge variant="outline" className="border-red-300 bg-red-50 text-red-800">
+                        Booking denied:{" "}
+                        {[
+                          f.blockedRoles.length > 0 ? `${f.blockedRoles.length} role${f.blockedRoles.length === 1 ? "" : "s"}` : null,
+                          f.blockedUsernames.length > 0 ? `${f.blockedUsernames.length} user${f.blockedUsernames.length === 1 ? "" : "s"}` : null,
+                        ].filter(Boolean).join(" · ")}
+                      </Badge>
+                    )}
+                    {f.noBlockForOthers && (
+                      <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">
+                        No block for others
+                        {f.noBlockForOthersRoles.length > 0 || f.noBlockForOthersUsernames.length > 0
+                          ? ` (${[
+                              f.noBlockForOthersRoles.length > 0 ? `${f.noBlockForOthersRoles.length} role${f.noBlockForOthersRoles.length === 1 ? "" : "s"}` : null,
+                              f.noBlockForOthersUsernames.length > 0 ? `${f.noBlockForOthersUsernames.length} user${f.noBlockForOthersUsernames.length === 1 ? "" : "s"}` : null,
+                            ].filter(Boolean).join(" · ")})`
+                          : " (all)"}
+                      </Badge>
+                    )}
                   </div>
 
                   {editingId === f.id && (
@@ -804,6 +935,83 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
                               </label>
                             );
                           })}
+                        </div>
+                      </div>
+                      <div className="rounded-md border border-amber-200 bg-amber-50/40 p-2.5 grid gap-2.5">
+                        <Label className="text-xs font-semibold">Access overrides</Label>
+                        <div className="grid gap-1.5">
+                          <Label className="text-[11px] font-medium">
+                            Deny booking access (cannot book for self or block for others)
+                          </Label>
+                          <div className="flex flex-wrap gap-3">
+                            {PRIMARY_ROLES.map((r) => {
+                              const arr = (editForm.blockedRoles as string[]) ?? [];
+                              return (
+                                <label key={r} className="flex items-center gap-1.5 text-xs">
+                                  <Checkbox
+                                    checked={arr.includes(r)}
+                                    onCheckedChange={(v) =>
+                                      setEditForm((p) => ({
+                                        ...p,
+                                        blockedRoles: v ? [...arr, r] : arr.filter((x) => x !== r),
+                                      }))
+                                    }
+                                  />
+                                  {PRIMARY_ROLE_LABELS[r] ?? r}
+                                </label>
+                              );
+                            })}
+                          </div>
+                          <PeoplePicker
+                            ariaLabel="Users denied booking access"
+                            placeholder="Search and pick users to deny booking access…"
+                            value={(editForm.blockedUsernames as string[]) ?? []}
+                            onChange={(v) => setEditForm((p) => ({ ...p, blockedUsernames: v }))}
+                          />
+                        </div>
+                        <div className="grid gap-1.5 border-t pt-2">
+                          <label className="flex items-start gap-2 text-xs font-medium cursor-pointer">
+                            <Checkbox
+                              checked={Boolean(editForm.noBlockForOthers)}
+                              onCheckedChange={(v) => setEditForm((p) => ({ ...p, noBlockForOthers: v === true }))}
+                              className="mt-0.5"
+                            />
+                            <div>
+                              <span>Disable &ldquo;Block for another user&rdquo; option</span>
+                              <p className="text-[11px] text-muted-foreground font-normal">
+                                Leave roles &amp; users empty to disable for everyone (except App Admin), or select specific roles/users.
+                              </p>
+                            </div>
+                          </label>
+                          {Boolean(editForm.noBlockForOthers) && (
+                            <div className="grid gap-1.5 pl-5">
+                              <div className="flex flex-wrap gap-3">
+                                {PRIMARY_ROLES.map((r) => {
+                                  const arr = (editForm.noBlockForOthersRoles as string[]) ?? [];
+                                  return (
+                                    <label key={r} className="flex items-center gap-1.5 text-xs">
+                                      <Checkbox
+                                        checked={arr.includes(r)}
+                                        onCheckedChange={(v) =>
+                                          setEditForm((p) => ({
+                                            ...p,
+                                            noBlockForOthersRoles: v ? [...arr, r] : arr.filter((x) => x !== r),
+                                          }))
+                                        }
+                                      />
+                                      {PRIMARY_ROLE_LABELS[r] ?? r}
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                              <PeoplePicker
+                                ariaLabel="Users restricted from blocking for others"
+                                placeholder="Search and pick users who cannot block slots for others…"
+                                value={(editForm.noBlockForOthersUsernames as string[]) ?? []}
+                                onChange={(v) => setEditForm((p) => ({ ...p, noBlockForOthersUsernames: v }))}
+                              />
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="grid gap-1">

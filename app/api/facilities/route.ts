@@ -164,6 +164,17 @@ export async function POST(request: NextRequest) {
   const allowedRoles = Array.isArray((body as { allowedRoles?: unknown }).allowedRoles)
     ? ((body as { allowedRoles: unknown[] }).allowedRoles as unknown[]).map(String).filter(Boolean)
     : [];
+  const blockedRoles = Array.isArray((body as { blockedRoles?: unknown }).blockedRoles)
+    ? ((body as { blockedRoles: unknown[] }).blockedRoles as unknown[]).map(String).filter(Boolean)
+    : [];
+  const blockedUsernames = normalizeUsernames((body as { blockedUsernames?: unknown }).blockedUsernames);
+  const noBlockForOthers = Boolean((body as { noBlockForOthers?: unknown }).noBlockForOthers);
+  const noBlockForOthersRoles = Array.isArray((body as { noBlockForOthersRoles?: unknown }).noBlockForOthersRoles)
+    ? ((body as { noBlockForOthersRoles: unknown[] }).noBlockForOthersRoles as unknown[]).map(String).filter(Boolean)
+    : [];
+  const noBlockForOthersUsernames = normalizeUsernames(
+    (body as { noBlockForOthersUsernames?: unknown }).noBlockForOthersUsernames
+  );
 
   const maxMinutes =
     (body as { maxMinutes: unknown }).maxMinutes === null || (body as { maxMinutes: unknown }).maxMinutes === ""
@@ -250,6 +261,11 @@ export async function POST(request: NextRequest) {
           ? Number((body as { capacity: number }).capacity)
           : null,
       allowedRoles,
+      blockedRoles,
+      blockedUsernames,
+      noBlockForOthers,
+      noBlockForOthersRoles,
+      noBlockForOthersUsernames,
       maxMinutes,
       hasAvSupport: hasAv,
       isLab,
@@ -308,6 +324,21 @@ export async function PATCH(request: NextRequest) {
   }
   if (Array.isArray(b.allowedRoles)) {
     data.allowedRoles = (b.allowedRoles as unknown[]).map(String).filter(Boolean);
+  }
+  if (Array.isArray(b.blockedRoles)) {
+    data.blockedRoles = (b.blockedRoles as unknown[]).map(String).filter(Boolean);
+  }
+  if (b.blockedUsernames !== undefined) {
+    data.blockedUsernames = normalizeUsernames(b.blockedUsernames);
+  }
+  if (typeof b.noBlockForOthers === "boolean") {
+    data.noBlockForOthers = b.noBlockForOthers;
+  }
+  if (Array.isArray(b.noBlockForOthersRoles)) {
+    data.noBlockForOthersRoles = (b.noBlockForOthersRoles as unknown[]).map(String).filter(Boolean);
+  }
+  if (b.noBlockForOthersUsernames !== undefined) {
+    data.noBlockForOthersUsernames = normalizeUsernames(b.noBlockForOthersUsernames);
   }
   if (b.maxMinutes === null || b.maxMinutes === "") {
     data.maxMinutes = null;

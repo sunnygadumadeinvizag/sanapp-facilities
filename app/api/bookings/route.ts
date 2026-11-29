@@ -20,6 +20,7 @@ import { cleanText, isScholar, labDetailsError, scholarLabDetailsError } from "@
 import { nextBookingCode, recordEvent, sendBookingDigest, type NotifyBooking } from "@/lib/notify";
 import { approvalContext } from "@/lib/approval";
 import { queueApprovalRequestMail } from "@/lib/approval-mail";
+import { evaluateFacilityBookingAccess } from "@/lib/booking-access";
 
 /** Slots that occupy the calendar: confirmed bookings and requests awaiting a decision. */
 const OCCUPYING_STATUSES: BookingStatus[] = ["CONFIRMED", "PENDING_APPROVAL"];
@@ -581,12 +582,19 @@ export async function POST(request: NextRequest) {
   // POC = POC of this facility OR of its building (or an app ADMIN).
   const access = await facilityAccess(facilityId, user.id, user.role);
   const pocHere = access.isAdmin || access.isPoc;
-  // Who may block a slot for SOMEBODY ELSE: a POC of the facility / its
-  // building, an app admin — and the facility's approval people, because
-  // blocking a slot for a person is exactly the direct, no-approval block an
-  // approval person must be able to make (it is how they hold a room for
-  // somebody while they sort the details out).
-  const mayBlockFor = pocHere || access.isApprover;
+  const bookingAccess = evaluateFacilityBookingAccess(facility, {
+    username: user.username,
+    primaryRole: user.primaryRole ?? null,
+    isAdmin: user.role === "ADMIN",
+    baseMayBlockForOthers: pocHere || access.isApprover,
+  });
+  if (bookingAccess.isDeniedBooking) {
+    return bad(
+      "Your booking access for this facility has been restricted by the app administrator.",
+      403
+    );
+  }
+  const mayBlockFor = bookingAccess.mayBlockForOthers;
   let type: "SELF" | "ON_BEHALF" | "LONG" = "SELF";
 
   // Eligibility — which SSO primary roles may book this facility.
@@ -597,7 +605,9 @@ export async function POST(request: NextRequest) {
     type = "ON_BEHALF";
     if (!mayBlockFor) {
       return bad(
-        "Only a POC of this facility / its building, one of its approval people, or an app ADMIN can block a slot for another user",
+        bookingAccess.isNoBlockForOthers
+          ? "Blocking slots for another user has been disabled for your account on this facility."
+          : "Only a POC of this facility / its building, one of its approval people, or an app ADMIN can block a slot for another user",
         403
       );
     }

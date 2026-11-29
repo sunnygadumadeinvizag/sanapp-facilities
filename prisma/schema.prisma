@@ -108,7 +108,12 @@ model Facility {
   description  String?
   capacity     Int?
   // Which SSO primary roles may book this facility. Empty = everyone.
-  allowedRoles String[]  @default([])
+  allowedRoles              String[]  @default([])
+  blockedRoles              String[]  @default([])
+  blockedUsernames          String[]  @default([])
+  noBlockForOthers          Boolean   @default(false)
+  noBlockForOthersRoles     String[]  @default([])
+  noBlockForOthersUsernames String[]  @default([])
   // Maximum booking duration (minutes) for this facility, overriding the
   // building cap. NULL = use the building cap / platform default.
   maxMinutes   Int?

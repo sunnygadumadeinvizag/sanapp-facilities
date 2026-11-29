@@ -12,6 +12,7 @@ import { capLabel } from "@/lib/limits";
 import { facilityAccess } from "@/lib/approval";
 import { listSsoUsers } from "@/lib/auth";
 import { availabilityLines, dayWindowsFromDb, isFullDay } from "@/lib/availability";
+import { evaluateFacilityBookingAccess } from "@/lib/booking-access";
 
 export const dynamic = "force-dynamic";
 
@@ -202,10 +203,13 @@ export default async function BookPage({
   // ADMINs can book any facility (the server bypasses restrictions).
   const effectivePrimaryRole = local?.primaryRole || me.primaryRole || "";
   const isAdmin = me.role === "ADMIN" || local?.role === "ADMIN" || me.ssoRole === "SUPER_ADMIN";
-  const eligible =
-    isAdmin ||
-    facility.allowedRoles.length === 0 ||
-    (effectivePrimaryRole ? facility.allowedRoles.includes(effectivePrimaryRole) : false);
+  const bookingAccess = evaluateFacilityBookingAccess(facility, {
+    username: me.username,
+    primaryRole: effectivePrimaryRole || null,
+    isAdmin,
+    baseMayBlockForOthers: access.isAdmin || access.isPoc || access.isApprover,
+  });
+  const eligible = bookingAccess.eligible;
 
   // A SCHOLAR's own lab bookings carry the registry details automatically, so
   // the form only has to ask for the supervisor.
@@ -303,14 +307,15 @@ export default async function BookPage({
           // Books a slot directly, with no approval request: an app admin or one
           // of this facility's approval people. Everyone else submits a request.
           booksDirectly: access.booksDirectly,
-          // May block a slot for SOMEBODY ELSE — a POC, an app admin, and now
-          // the facility's approval people (their direct block).
-          mayBlockForOthers: access.isAdmin || access.isPoc || access.isApprover,
+          // May block a slot for SOMEBODY ELSE — a POC, an app admin, and
+          // the facility's approval people (unless overridden).
+          mayBlockForOthers: bookingAccess.mayBlockForOthers,
         }}
         availability={availability}
         avSupportRequired={facility.avSupportRequired}
         canManage={access.manages}
         eligible={eligible}
+        deniedByOverride={bookingAccess.isDeniedBooking}
         nowMin={nowMin}
         maxMinutes={facility.maxMinutes}
         buildingMaxMinutes={facility.building.maxMinutes}
