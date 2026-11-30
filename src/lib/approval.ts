@@ -211,11 +211,6 @@ export type PendingApproval = {
   supervisorName: string | null;
   supervisorUsername: string | null;
   department: string | null;
-  forUserScope: string | null;
-  forExternalName: string | null;
-  rollNumber: string | null;
-  natureOfAdmission: string | null;
-  specialization: string | null;
   rollNumber: string | null;
   natureOfAdmission: string | null;
   specialization: string | null;
