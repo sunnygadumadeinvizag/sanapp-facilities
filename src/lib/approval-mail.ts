@@ -116,22 +116,35 @@ export async function sendApprovalMail(opts: {
 
     if (kind === "request") {
       const contacts = await approverContacts(booking.facilityId);
-      const to = [
+      const approverTo = [
         ...new Set(
           contacts
             .map((c) => c.email?.trim())
             .filter((e): e is string => Boolean(e))
         ),
       ];
-      if (to.length > 0) {
+      if (approverTo.length > 0) {
         groups.push({
-          to,
+          to: approverTo,
           subject: `Approval requested — facilities booking ${code} — ${facility} (${slotsWord})`,
         });
       } else {
         console.warn(
           `approval notify: no approval person with an email address on facility ${booking.facilityId}`
         );
+      }
+
+      const requesterTo: string[] = [];
+      const booker = await emailOf(booking.user?.username);
+      if (booker) requesterTo.push(booker);
+      const forUser = await emailOf(booking.forUser?.username);
+      if (forUser) requesterTo.push(forUser);
+      const uniqueRequesterTo = [...new Set(requesterTo)];
+      if (uniqueRequesterTo.length > 0) {
+        groups.push({
+          to: uniqueRequesterTo,
+          subject: `Request submitted (awaiting approval) — facilities booking ${code} — ${facility} (${slotsWord})`,
+        });
       }
     } else {
       const to: string[] = [];
@@ -149,6 +162,24 @@ export async function sendApprovalMail(opts: {
         });
       } else if (booking.user) {
         console.warn(`approval notify: no email on record for @${booking.user.username}`);
+      }
+
+      const contacts = await approverContacts(booking.facilityId);
+      const approverTo = [
+        ...new Set(
+          contacts
+            .map((c) => c.email?.trim())
+            .filter((e): e is string => Boolean(e))
+        ),
+      ];
+      if (approverTo.length > 0) {
+        groups.push({
+          to: approverTo,
+          subject:
+            kind === "approved"
+              ? `Booking approved — facilities booking ${code} — ${facility} (${slotsWord})`
+              : `Booking declined — facilities booking ${code} — ${facility} (${slotsWord})`,
+        });
       }
     }
 

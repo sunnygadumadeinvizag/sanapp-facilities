@@ -260,9 +260,8 @@ export function BookingClient({
 }) {
   const router = useRouter();
   const canPoc = me.isPocHere || me.role === "ADMIN";
-  // Blocking a slot for somebody else: the POCs, an app admin, and the
-  // facility's approval people.
-  const canBlockFor = me.mayBlockForOthers || me.role === "ADMIN";
+  // Blocking a slot for somebody else: controlled by facility overrides + POC/approver/admin status.
+  const canBlockFor = me.mayBlockForOthers;
   const isAdmin = me.role === "ADMIN";
   // A LAB facility may not be booked without naming the supervisor (a faculty
   // member) and the department the session belongs to.
@@ -331,6 +330,11 @@ export function BookingClient({
   const focusNonce = useRef(0);
   const [rejectMsg, setRejectMsg] = useState<string | null>(null);
   const [forOther, setForOther] = useState(editBooking ? editBooking.type === "ON_BEHALF" : false);
+  const [forUserScope, setForUserScope] = useState<"INSTITUTE" | "EXTERNAL">("INSTITUTE");
+  const [forExternalName, setForExternalName] = useState("");
+  const [manualRollNumber, setManualRollNumber] = useState("");
+  const [manualNatureOfAdmission, setManualNatureOfAdmission] = useState("");
+  const [manualSpecialization, setManualSpecialization] = useState("");
   const [forQuery, setForQuery] = useState("");
   const [forResults, setForResults] = useState<
     {
@@ -819,8 +823,11 @@ export function BookingClient({
     if (liveAnyLong() && !canPoc) {
       return `Bookings longer than ${effMaxLabel} can only be made by the facility POC or an app administrator.`;
     }
-    if (isOnBehalf && !forUserId) {
-      return "Choose the user you are blocking these slots for before confirming.";
+    if (isOnBehalf && forUserScope === "INSTITUTE" && !forUserId) {
+      return "Choose the institute user you are blocking these slots for before confirming.";
+    }
+    if (isOnBehalf && forUserScope === "EXTERNAL" && !forExternalName.trim()) {
+      return "Enter the external / manual user's name before confirming.";
     }
     if ((liveAnyLong() || isOnBehalf || isLabFacility) && !purpose.trim()) {
       return "A description is required for this booking.";
@@ -989,13 +996,24 @@ export function BookingClient({
         form.set("supervisorUsername", effectiveSupervisorUsername);
         form.set("supervisorName", effectiveSupervisorName);
         form.set("department", bookingDepartment);
-        if (scholarBooker) {
+        if (isOnBehalf && forUserScope === "EXTERNAL") {
+          if (manualRollNumber.trim()) form.set("rollNumber", manualRollNumber.trim());
+          if (manualNatureOfAdmission.trim()) form.set("natureOfAdmission", manualNatureOfAdmission.trim());
+          if (manualSpecialization.trim()) form.set("specialization", manualSpecialization.trim());
+        } else if (scholarBooker) {
           form.set("rollNumber", scholarProfile?.rollNumber ?? "");
           form.set("natureOfAdmission", scholarProfile?.natureOfAdmission ?? "");
           form.set("specialization", scholarProfile?.specialization ?? "");
         }
       }
-      if (isOnBehalf && forUserId) form.set("forUserId", forUserId);
+      if (isOnBehalf) {
+        form.set("forUserScope", forUserScope);
+        if (forUserScope === "INSTITUTE" && forUserId) {
+          form.set("forUserId", forUserId);
+        } else if (forUserScope === "EXTERNAL" && forExternalName.trim()) {
+          form.set("forExternalName", forExternalName.trim());
+        }
+      }
       if (pdf) form.set("pdf", pdf, pdf.name);
       try {
         const res = await fetch(apiPath("/api/bookings"), { method: "POST", body: form });
@@ -1388,6 +1406,139 @@ export function BookingClient({
               </label>
             )}
 
+            {forOther && (
+              <div className="grid gap-3 rounded-md border bg-muted/20 p-3">
+                <div className="flex flex-wrap items-center gap-4">
+                  <Label className="text-xs font-semibold">User type:</Label>
+                  <label className="flex cursor-pointer items-center gap-1.5 text-sm">
+                    <input
+                      type="radio"
+                      name={`for-scope-${facility.id}`}
+                      checked={forUserScope === "INSTITUTE"}
+                      onChange={() => setForUserScope("INSTITUTE")}
+                    />
+                    Institute user
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1.5 text-sm">
+                    <input
+                      type="radio"
+                      name={`for-scope-${facility.id}`}
+                      checked={forUserScope === "EXTERNAL"}
+                      onChange={() => {
+                        setForUserScope("EXTERNAL");
+                        setForUserId("");
+                        setForPrimaryRole(null);
+                        setForProfile(null);
+                      }}
+                    />
+                    External / Manual user
+                  </label>
+                </div>
+
+                {forUserScope === "INSTITUTE" ? (
+                  <div className="max-w-md">
+                    <Label>Book for (search name or username)</Label>
+                    <Input
+                      value={forQuery}
+                      placeholder="e.g. sanyasi or Sanyasi Naidu"
+                      className="mt-1 bg-background"
+                      onChange={(e) => {
+                        setForQuery(e.target.value);
+                        setForUserId("");
+                        setForPrimaryRole(null);
+                        setForProfile(null);
+                        void searchUsers(e.target.value);
+                      }}
+                    />
+                    {forResults.length > 0 && (
+                      <div className="mt-2 flex flex-col gap-1 max-h-48 overflow-y-auto rounded-md border p-1 bg-card shadow-sm">
+                        {forResults.map((u) => (
+                          <Button
+                            key={u.id}
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="justify-start text-xs"
+                            onClick={() => {
+                              setForUserId(u.id);
+                              setForPrimaryRole(u.primaryRole ?? null);
+                              setForProfile(
+                                u.primaryRole === "SCHOLAR"
+                                  ? {
+                                      rollNumber: u.rollNo ?? null,
+                                      department: u.departmentName ?? null,
+                                      natureOfAdmission: u.natureOfAdmission ?? null,
+                                      specialization: u.discipline ?? null,
+                                    }
+                                  : null
+                              );
+                              setForQuery(`${u.name} (@${u.username})`);
+                              setForResults([]);
+                            }}
+                          >
+                            {u.name} (@{u.username})
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2 max-w-2xl">
+                    <div className="grid gap-1 sm:col-span-2">
+                      <Label htmlFor={`ext-name-${facility.id}`}>External / Manual user name *</Label>
+                      <Input
+                        id={`ext-name-${facility.id}`}
+                        value={forExternalName}
+                        placeholder="Enter full name (e.g. Dr. Ramesh / External visitor)"
+                        className="bg-background"
+                        onChange={(e) => setForExternalName(e.target.value)}
+                      />
+                    </div>
+                    {isLabFacility && (
+                      <>
+                        <div className="grid gap-1">
+                          <Label htmlFor={`ext-roll-${facility.id}`} className="text-xs">
+                            Roll number (optional)
+                          </Label>
+                          <Input
+                            id={`ext-roll-${facility.id}`}
+                            value={manualRollNumber}
+                            placeholder="Optional"
+                            className="h-8 bg-background text-xs"
+                            onChange={(e) => setManualRollNumber(e.target.value)}
+                          />
+                        </div>
+                        <div className="grid gap-1">
+                          <Label htmlFor={`ext-nature-${facility.id}`} className="text-xs">
+                            Nature of admission (optional)
+                          </Label>
+                          <Input
+                            id={`ext-nature-${facility.id}`}
+                            value={manualNatureOfAdmission}
+                            placeholder="Optional"
+                            className="h-8 bg-background text-xs"
+                            onChange={(e) => setManualNatureOfAdmission(e.target.value)}
+                          />
+                        </div>
+                        <div className="grid gap-1 sm:col-span-2">
+                          <Label htmlFor={`ext-spec-${facility.id}`} className="text-xs">
+                            Specialization / Affiliation (optional)
+                          </Label>
+                          <Input
+                            id={`ext-spec-${facility.id}`}
+                            value={manualSpecialization}
+                            placeholder="Optional"
+                            className="h-8 bg-background text-xs"
+                            onChange={(e) => setManualSpecialization(e.target.value)}
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {isLabFacility && (
               <div className="grid gap-3 rounded-md border border-sky-300 bg-sky-50/70 p-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
@@ -1403,9 +1554,23 @@ export function BookingClient({
                 </div>
 
                 <div className="grid gap-1.5 max-w-md">
-                  <Label htmlFor={isOtherFaculty ? "lab-supervisor-other" : "lab-supervisor"}>
-                    Supervisor (faculty)
-                  </Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor={isOtherFaculty ? "lab-supervisor-other" : "lab-supervisor"}>
+                      Supervisor (faculty)
+                    </Label>
+                    {isOtherFaculty && (
+                      <button
+                        type="button"
+                        className="text-xs text-primary hover:underline"
+                        onClick={() => {
+                          setIsOtherFaculty(false);
+                          setOtherFacultyName("");
+                        }}
+                      >
+                        ← Search faculty list
+                      </button>
+                    )}
+                  </div>
                   {!isOtherFaculty ? (
                     <>
                       <Input
@@ -1432,10 +1597,6 @@ export function BookingClient({
                                 setSupervisor({ username: u.username, name: u.name });
                                 setSupervisorQuery(`${u.name} (@${u.username})`);
                                 setSupervisorResults([]);
-                                // The supervisor's own department is usually the one
-                                // the session belongs to, so offer it as the default.
-                                // A scholar's department comes from the registry and
-                                // is never overridden.
                                 if (u.departmentName && !scholarBooker) {
                                   setDepartment((prev) => prev || u.departmentName!);
                                 }
@@ -1477,7 +1638,7 @@ export function BookingClient({
                       <Input
                         id="lab-supervisor-other"
                         value={otherFacultyName}
-                        placeholder="Enter faculty name (e.g. Dr. A. K. Sharma)"
+                        placeholder="Enter faculty name (e.g. Prof. A. K. Sharma)"
                         autoComplete="off"
                         onChange={(e) => setOtherFacultyName(e.target.value)}
                       />
@@ -1488,28 +1649,9 @@ export function BookingClient({
                       ) : null}
                     </>
                   )}
-                  <label className="mt-1 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                    <Checkbox
-                      checked={isOtherFaculty}
-                      onCheckedChange={(v) => {
-                        const checked = v === true;
-                        setIsOtherFaculty(checked);
-                        if (checked) {
-                          setSupervisor(null);
-                          setSupervisorResults([]);
-                          if (!otherFacultyName && supervisorQuery.trim() && !supervisorQuery.includes("(@")) {
-                            setOtherFacultyName(supervisorQuery.trim());
-                          }
-                        } else {
-                          setOtherFacultyName("");
-                        }
-                      }}
-                    />
-                    Other faculty (not in list — enter name manually)
-                  </label>
                 </div>
 
-                {scholarBooker ? (
+                {scholarBooker && forUserScope !== "EXTERNAL" ? (
                   <div className="grid gap-2 rounded-md border border-sky-200 bg-white/70 p-3 sm:grid-cols-2">
                     {[
                       { id: "lab-roll", label: "Roll number", value: scholarProfile?.rollNumber },
@@ -1573,59 +1715,10 @@ export function BookingClient({
                   The supervisor is the faculty member responsible for the lab session; the department
                   is whose work it belongs to. Both are shown to this facility&apos;s approval people
                   and on the bookings dashboard, and both appear in the CSV export.
-                  {scholarBooker
+                  {scholarBooker && forUserScope !== "EXTERNAL"
                     ? " The scholar's roll number, department, nature of admission and specialization are filled in from the central registry."
                     : ""}
                 </p>
-              </div>
-            )}
-
-            {forOther && (
-              <div className="max-w-md">
-                <Label>Book for (search name or username)</Label>
-                <Input
-                  value={forQuery}
-                  placeholder="e.g. sanyasi or Sanyasi Naidu"
-                  className="mt-1"
-                  onChange={(e) => {
-                    setForQuery(e.target.value);
-                    setForUserId("");
-                    setForPrimaryRole(null);
-                    setForProfile(null);
-                    void searchUsers(e.target.value);
-                  }}
-                />
-                {forResults.length > 0 && (
-                  <div className="mt-2 flex flex-col gap-1 max-h-48 overflow-y-auto rounded-md border p-1 bg-card shadow-sm">
-                    {forResults.map((u) => (
-                      <Button
-                        key={u.id}
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="justify-start text-xs"
-                        onClick={() => {
-                          setForUserId(u.id);
-                          setForPrimaryRole(u.primaryRole ?? null);
-                          setForProfile(
-                            u.primaryRole === "SCHOLAR"
-                              ? {
-                                  rollNumber: u.rollNo ?? null,
-                                  department: u.departmentName ?? null,
-                                  natureOfAdmission: u.natureOfAdmission ?? null,
-                                  specialization: u.discipline ?? null,
-                                }
-                              : null
-                          );
-                          setForQuery(`${u.name} (@${u.username})`);
-                          setForResults([]);
-                        }}
-                      >
-                        {u.name} (@{u.username})
-                      </Button>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
 

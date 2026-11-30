@@ -35,6 +35,7 @@ export type DashSlot = {
   specialization: string | null;
   bookedByName: string;
   bookedForName: string | null;
+  forUserScope?: string | null;
   bookedBy: string;
   decidedBy: string | null;
   decisionNote: string | null;

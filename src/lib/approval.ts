@@ -204,11 +204,21 @@ export type PendingApproval = {
   bookerUsername: string;
   forName: string | null;
   forUsername: string | null;
+  forUserScope: string | null;
+  forExternalName: string | null;
   /** LAB facilities: who supervises the session and for which department. */
   isLab: boolean;
   supervisorName: string | null;
   supervisorUsername: string | null;
   department: string | null;
+  forUserScope: string | null;
+  forExternalName: string | null;
+  rollNumber: string | null;
+  natureOfAdmission: string | null;
+  specialization: string | null;
+  rollNumber: string | null;
+  natureOfAdmission: string | null;
+  specialization: string | null;
   requestedAt: string | null;
   decidedAt: string | null;
   decidedBy: string | null;
@@ -241,6 +251,11 @@ function toPending(row: {
   supervisorName: string | null;
   supervisorUsername: string | null;
   department: string | null;
+  forUserScope: string | null;
+  forExternalName: string | null;
+  rollNumber: string | null;
+  natureOfAdmission: string | null;
+  specialization: string | null;
   facility: { name: string; isLab: boolean; building: { name: string } };
   user: { id: string; name: string; username: string } | null;
   forUser: { name: string; username: string } | null;
@@ -267,10 +282,15 @@ function toPending(row: {
     bookerUsername: row.user?.username ?? "",
     forName: row.forUser?.name ?? null,
     forUsername: row.forUser?.username ?? null,
+    forUserScope: row.forUserScope ?? null,
+    forExternalName: row.forExternalName ?? null,
     isLab: Boolean(row.facility.isLab),
     supervisorName: row.supervisorName ?? null,
     supervisorUsername: row.supervisorUsername ?? null,
     department: row.department ?? null,
+    rollNumber: row.rollNumber ?? null,
+    natureOfAdmission: row.natureOfAdmission ?? null,
+    specialization: row.specialization ?? null,
     requestedAt: row.approvalRequestedAt ? row.approvalRequestedAt.toISOString() : null,
     decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
     decidedBy: row.decidedBy?.name ?? null,
@@ -304,6 +324,11 @@ const APPROVAL_SELECT = {
   supervisorName: true,
   supervisorUsername: true,
   department: true,
+  forUserScope: true,
+  forExternalName: true,
+  rollNumber: true,
+  natureOfAdmission: true,
+  specialization: true,
   facility: { select: { name: true, isLab: true, building: { select: { name: true } } } },
   user: { select: { id: true, name: true, username: true } },
   forUser: { select: { name: true, username: true } },

@@ -209,13 +209,16 @@ export async function POST(request: NextRequest) {
   // resolved up front: an unknown username refuses the whole create, so a
   // facility never ends up with half of the people the admin picked.
   const requiresApproval = Boolean((body as { requiresApproval?: unknown }).requiresApproval);
+  const pocs = await resolveUsernames(
+    (body as { pocUsernames?: unknown }).pocUsernames
+  );
   const approvers = await resolveUsernames(
     (body as { approverUsernames?: unknown }).approverUsernames
   );
   const viewers = await resolveUsernames(
     (body as { dashboardViewerUsernames?: unknown }).dashboardViewerUsernames
   );
-  const unresolved = [...approvers.unknown, ...viewers.unknown];
+  const unresolved = [...pocs.unknown, ...approvers.unknown, ...viewers.unknown];
   if (unresolved.length > 0) return unknownUserError(unresolved);
 
   // Bookable availability — optional at creation time (the defaults are the
@@ -277,6 +280,7 @@ export async function POST(request: NextRequest) {
       avSupportRequired: hasAv && Boolean((body as { avSupportRequired?: unknown }).avSupportRequired),
       ...(availability && availability.ok ? availability.value : {}),
       requiresApproval,
+      pocs: { create: pocs.ids.map((userId) => ({ userId })) },
       approvers: { create: approvers.ids.map((userId) => ({ userId })) },
       dashboardViewers: { create: viewers.ids.map((userId) => ({ userId })) },
       roleLimits: { create: roleLimits },

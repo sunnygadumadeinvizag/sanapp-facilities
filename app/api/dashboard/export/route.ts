@@ -150,6 +150,7 @@ export async function GET(request: NextRequest) {
         { user: { username: { contains: q, mode: "insensitive" } } },
         { forUser: { name: { contains: q, mode: "insensitive" } } },
         { forUser: { username: { contains: q, mode: "insensitive" } } },
+        { forExternalName: { contains: q, mode: "insensitive" } },
         { facility: { name: { contains: q, mode: "insensitive" } } },
         { facility: { building: { name: { contains: q, mode: "insensitive" } } } },
       ],
@@ -201,6 +202,8 @@ export async function GET(request: NextRequest) {
       },
       user: { select: { name: true, username: true, primaryRole: true } },
       forUser: { select: { name: true, username: true, primaryRole: true } },
+      forUserScope: true,
+      forExternalName: true,
       decidedBy: { select: { name: true, username: true } },
       cancelledBy: { select: { name: true, username: true } },
     },
@@ -243,6 +246,7 @@ export async function GET(request: NextRequest) {
     "Booked By (Name)",
     "Booked By (Username)",
     "Booked By (Role)",
+    "Booked For Scope (Institute/External)",
     "Booked For / On Behalf Of (Name)",
     "Booked For (Username)",
     "Booked For (Role)",
@@ -295,7 +299,12 @@ export async function GET(request: NextRequest) {
         r.user?.name ?? "",
         r.user?.username ?? "",
         r.user?.primaryRole ? primaryRoleLabel(r.user.primaryRole) : "",
-        r.forUser?.name ?? "",
+        r.forUserScope === "EXTERNAL"
+          ? "External"
+          : r.forUser
+            ? "Institute"
+            : "",
+        r.forUserScope === "EXTERNAL" ? (r.forExternalName ?? "") : (r.forUser?.name ?? ""),
         r.forUser?.username ?? "",
         r.forUser?.primaryRole ? primaryRoleLabel(r.forUser.primaryRole) : "",
         scholarName,

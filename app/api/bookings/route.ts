@@ -508,6 +508,14 @@ export async function POST(request: NextRequest) {
     body.needAvSupport === "true" ||
     body.needAvSupport === "1";
   const forUserId = String(body.forUserId ?? "").trim();
+  const rawForUserScope = String(body.forUserScope ?? "").trim().toUpperCase();
+  const forExternalName = cleanText(body.forExternalName, 120);
+  const isExternalOnBehalf = rawForUserScope === "EXTERNAL" || (!forUserId && Boolean(forExternalName));
+  const resolvedScope: "INSTITUTE" | "EXTERNAL" | null = forUserId
+    ? "INSTITUTE"
+    : isExternalOnBehalf
+      ? "EXTERNAL"
+      : null;
   const batchId = String(body.batchId ?? "").trim() || undefined;
 
   if (!facilityId || !startDate || !DATE_RE.test(startDate)) {
@@ -601,7 +609,20 @@ export async function POST(request: NextRequest) {
   // ADMINs can book any facility regardless of their own primary role.
   // ON_BEHALF bookings check the FOR-user's eligibility, not the booker's.
   let resolvedForUserId: string | null = null;
-  if (forUserId) {
+  if (isExternalOnBehalf) {
+    type = "ON_BEHALF";
+    if (!mayBlockFor) {
+      return bad(
+        bookingAccess.isNoBlockForOthers
+          ? "Blocking slots for another user has been disabled for your account on this facility."
+          : "Only a POC of this facility / its building, one of its approval people, or an app ADMIN can block a slot for another user",
+        403
+      );
+    }
+    if (!forExternalName) {
+      return bad("Please enter the external / manual user's name", 400);
+    }
+  } else if (forUserId) {
     type = "ON_BEHALF";
     if (!mayBlockFor) {
       return bad(
@@ -649,12 +670,14 @@ export async function POST(request: NextRequest) {
     });
     effectivePrimaryRole = forUser?.primaryRole ?? null;
   }
-  const scholarError = scholarLabDetailsError(facility.isLab, effectivePrimaryRole, {
-    rollNumber: scholarRollNumber,
-  });
+  const scholarError = isExternalOnBehalf
+    ? null
+    : scholarLabDetailsError(facility.isLab, effectivePrimaryRole, {
+        rollNumber: scholarRollNumber,
+      });
   if (scholarError) return bad(scholarError);
 
-  if (facility.allowedRoles.length > 0 && user.role !== "ADMIN") {
+  if (facility.allowedRoles.length > 0 && user.role !== "ADMIN" && !isExternalOnBehalf) {
     let eligibleRole: string | null = null;
     if (type === "ON_BEHALF" && resolvedForUserId) {
       const forUser = await prisma.appUser.findUnique({ where: { id: resolvedForUserId } });
@@ -765,6 +788,8 @@ export async function POST(request: NextRequest) {
           code,
           userId: user.id,
           forUserId: resolvedForUserId,
+          forUserScope: resolvedScope,
+          forExternalName: isExternalOnBehalf ? forExternalName : null,
           type,
           status: needsApproval ? "PENDING_APPROVAL" : "CONFIRMED",
           approvalRequestedAt: needsApproval ? new Date() : null,
@@ -778,13 +803,19 @@ export async function POST(request: NextRequest) {
           supervisorUsername: facility.isLab ? labSupervisorUsername : null,
           supervisorName: facility.isLab ? labSupervisorName : null,
           department: facility.isLab ? labDepartment : null,
-          // LAB facilities + SCHOLAR bookers only: the scholar details from the
-          // central registry.
-          rollNumber: facility.isLab && isScholar(effectivePrimaryRole) ? scholarRollNumber : null,
+          // LAB facilities + SCHOLAR bookers (or manual/external on-behalf details).
+          rollNumber:
+            facility.isLab && (isScholar(effectivePrimaryRole) || isExternalOnBehalf)
+              ? scholarRollNumber
+              : null,
           natureOfAdmission:
-            facility.isLab && isScholar(effectivePrimaryRole) ? scholarNatureOfAdmission : null,
+            facility.isLab && (isScholar(effectivePrimaryRole) || isExternalOnBehalf)
+              ? scholarNatureOfAdmission
+              : null,
           specialization:
-            facility.isLab && isScholar(effectivePrimaryRole) ? scholarSpecialization : null,
+            facility.isLab && (isScholar(effectivePrimaryRole) || isExternalOnBehalf)
+              ? scholarSpecialization
+              : null,
           // Buffer -> Uint8Array<ArrayBuffer> for Prisma Bytes.
           pdf: pdf ? (() => { const b = new Uint8Array(pdf.byteLength); b.set(pdf); return b; })() : undefined,
           pdfName: pdfName ?? undefined,

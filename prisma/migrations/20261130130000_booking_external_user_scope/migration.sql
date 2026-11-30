@@ -1,0 +1,3 @@
+ALTER TABLE "Booking"
+  ADD COLUMN IF NOT EXISTS "forUserScope" TEXT,
+  ADD COLUMN IF NOT EXISTS "forExternalName" TEXT;

@@ -238,6 +238,7 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
   const [notifyForUser, setNotifyForUser] = useState(false);
   const [notifyEmails, setNotifyEmails] = useState("");
   const [requiresApproval, setRequiresApproval] = useState(false);
+  const [pocUsernames, setPocUsernames] = useState<string[]>([]);
   const [approverUsernames, setApproverUsernames] = useState<string[]>([]);
   const [viewerUsernames, setViewerUsernames] = useState<string[]>([]);
 
@@ -304,6 +305,7 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
         // "AV support required" only exists on an AV facility.
         avSupportRequired: hasAvSupport && avSupportRequired,
         requiresApproval,
+        pocUsernames,
         approverUsernames,
         dashboardViewerUsernames: viewerUsernames,
         notifyOnSlotBooked,
@@ -327,7 +329,7 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
     setIsLab(false); setAvSupportRequired(false); setActive(true);
     setNotifyOnSlotBooked(false); setNotifyOnAvChange(false);
     setNotifyBookingUser(false); setNotifyForUser(false); setNotifyApproverOnRequest(true); setNotifyEmails("");
-    setRequiresApproval(false); setApproverUsernames([]); setViewerUsernames([]);
+    setRequiresApproval(false); setPocUsernames([]); setApproverUsernames([]); setViewerUsernames([]);
     await reload();
   }
 
@@ -532,19 +534,29 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
               <div className="grid gap-2 border-t pt-2.5">
                 <label className="flex items-start gap-2.5 text-sm font-medium cursor-pointer">
                   <Checkbox
-                    checked={noBlockForOthers}
-                    onCheckedChange={(v) => setNoBlockForOthers(v === true)}
+                    checked={!noBlockForOthers}
+                    onCheckedChange={(v) => {
+                      const allow = v === true;
+                      setNoBlockForOthers(!allow);
+                      if (!allow) {
+                        setNoBlockForOthersRoles([]);
+                        setNoBlockForOthersUsernames([]);
+                      }
+                    }}
                     className="mt-0.5"
                   />
                   <div>
-                    <span>Disable &ldquo;Block for another user&rdquo; option</span>
+                    <span>Allow blocking slots for another user</span>
                     <p className="text-xs text-muted-foreground font-normal mt-0.5">
-                      Leave roles &amp; users empty to disable &ldquo;Block for another user&rdquo; for everyone (except App Admin), or select specific roles/users to restrict only them.
+                      When unchecked, only self-booking is allowed on this facility (no &ldquo;Block these slots for another user&rdquo; option). When checked, you can optionally restrict specific roles or users below.
                     </p>
                   </div>
                 </label>
-                {noBlockForOthers && (
+                {!noBlockForOthers && (
                   <div className="grid gap-2 pl-6">
+                    <Label className="text-[11px] font-medium text-muted-foreground">
+                      Optional: restrict specific roles or users from blocking for others
+                    </Label>
                     <div className="flex flex-wrap gap-4">
                       {PRIMARY_ROLES.map((r) => (
                         <label key={r} className="flex items-center gap-2 text-xs">
@@ -692,6 +704,18 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
                   </div>
                 </label>
               )}
+              <div className="grid gap-1.5">
+                <Label>Facility POCs (optional)</Label>
+                <PeoplePicker
+                  ariaLabel="Facility POCs"
+                  placeholder="Search and pick POCs for this facility…"
+                  value={pocUsernames}
+                  onChange={setPocUsernames}
+                />
+                <p className="text-xs text-muted-foreground">
+                  POCs manage this facility&apos;s availability, can block slots for other users, and see it on the dashboard. You can also add/remove POCs later on the facility card.
+                </p>
+              </div>
               <div className="grid gap-1.5">
                 <Label>Approval people</Label>
                 <PeoplePicker
@@ -972,19 +996,29 @@ export function FacilitiesAdmin({ initialBuildings }: { initialBuildings: Buildi
                         <div className="grid gap-1.5 border-t pt-2">
                           <label className="flex items-start gap-2 text-xs font-medium cursor-pointer">
                             <Checkbox
-                              checked={Boolean(editForm.noBlockForOthers)}
-                              onCheckedChange={(v) => setEditForm((p) => ({ ...p, noBlockForOthers: v === true }))}
+                              checked={!Boolean(editForm.noBlockForOthers)}
+                              onCheckedChange={(v) => {
+                                const allow = v === true;
+                                setEditForm((p) => ({
+                                  ...p,
+                                  noBlockForOthers: !allow,
+                                  ...(!allow ? { noBlockForOthersRoles: [], noBlockForOthersUsernames: [] } : {}),
+                                }));
+                              }}
                               className="mt-0.5"
                             />
                             <div>
-                              <span>Disable &ldquo;Block for another user&rdquo; option</span>
+                              <span>Allow blocking slots for another user</span>
                               <p className="text-[11px] text-muted-foreground font-normal">
-                                Leave roles &amp; users empty to disable for everyone (except App Admin), or select specific roles/users.
+                                Unchecked = only self-booking happens on this facility. Checked = eligible POCs/approvers can block for others (with optional role/user restrictions below).
                               </p>
                             </div>
                           </label>
-                          {Boolean(editForm.noBlockForOthers) && (
+                          {!Boolean(editForm.noBlockForOthers) && (
                             <div className="grid gap-1.5 pl-5">
+                              <Label className="text-[11px] text-muted-foreground">
+                                Optional: restrict specific roles or users from blocking for others
+                              </Label>
                               <div className="flex flex-wrap gap-3">
                                 {PRIMARY_ROLES.map((r) => {
                                   const arr = (editForm.noBlockForOthersRoles as string[]) ?? [];

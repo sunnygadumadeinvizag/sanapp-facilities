@@ -52,6 +52,11 @@ export type ApprovalRow = {
   bookerUsername: string;
   forName: string | null;
   forUsername: string | null;
+  forUserScope: string | null;
+  forExternalName: string | null;
+  rollNumber: string | null;
+  natureOfAdmission: string | null;
+  specialization: string | null;
   requestedAt: string | null;
   decidedAt: string | null;
   decidedBy: string | null;
@@ -73,6 +78,13 @@ type RequestGroup = {
   buildingName: string;
   bookerName: string;
   bookerUsername: string;
+  forName: string | null;
+  forUsername: string | null;
+  forUserScope: string | null;
+  forExternalName: string | null;
+  rollNumber: string | null;
+  natureOfAdmission: string | null;
+  specialization: string | null;
   requestedAt: string | null;
   purpose: string | null;
   needAvSupport: boolean;
@@ -101,6 +113,13 @@ function groupRequests(rows: ApprovalRow[]): RequestGroup[] {
       buildingName: row.buildingName,
       bookerName: row.bookerName,
       bookerUsername: row.bookerUsername,
+      forName: row.forName,
+      forUsername: row.forUsername,
+      forUserScope: row.forUserScope,
+      forExternalName: row.forExternalName,
+      rollNumber: row.rollNumber,
+      natureOfAdmission: row.natureOfAdmission,
+      specialization: row.specialization,
       requestedAt: row.requestedAt,
       purpose: row.purpose,
       needAvSupport: row.needAvSupport,
@@ -320,6 +339,14 @@ export function ApprovalsClient({
                         <User className="h-3 w-3" />
                         {group.bookerName} (@{group.bookerUsername})
                       </span>
+                      {(group.forName || group.forExternalName) && (
+                        <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                          For:{" "}
+                          {group.forUserScope === "EXTERNAL"
+                            ? `${group.forExternalName ?? "External user"} (External)`
+                            : `${group.forName}${group.forUsername ? ` (@${group.forUsername})` : ""} (Institute)`}
+                        </span>
+                      )}
                       <span>Requested {fmtStamp(group.requestedAt)} IST</span>
                       {group.needAvSupport && (
                         <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-medium">
@@ -336,6 +363,15 @@ export function ApprovalsClient({
                               }`
                             : "Supervisor: not recorded"}
                           {group.department ? ` · ${group.department}` : ""}
+                        </span>
+                      )}
+                      {(group.rollNumber || group.natureOfAdmission || group.specialization) && (
+                        <span className="inline-flex items-center gap-1">
+                          {[
+                            group.rollNumber ? `Roll: ${group.rollNumber}` : null,
+                            group.natureOfAdmission ? `Admission: ${group.natureOfAdmission}` : null,
+                            group.specialization ? `Spec: ${group.specialization}` : null,
+                          ].filter(Boolean).join(" · ")}
                         </span>
                       )}
                     </div>

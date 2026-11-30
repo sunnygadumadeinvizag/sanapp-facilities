@@ -102,6 +102,8 @@ export default async function FacilitiesDashboardPage({
             facility: { select: { isLab: true, hasAvSupport: true } },
             user: { select: { name: true, username: true } },
             forUser: { select: { name: true, username: true } },
+            forUserScope: true,
+            forExternalName: true,
             decidedBy: { select: { name: true, username: true } },
           },
           orderBy: [{ date: "asc" }, { startMin: "asc" }],
@@ -163,8 +165,21 @@ export default async function FacilitiesDashboardPage({
       natureOfAdmission: b.natureOfAdmission,
       specialization: b.specialization,
       bookedByName: b.user ? `${b.user.name} (@${b.user.username})` : "—",
-      bookedForName: b.forUser ? `${b.forUser.name} (@${b.forUser.username})` : null,
-      bookedBy: b.forUser ? `${b.forUser.name} (@${b.forUser.username})` : b.user ? `${b.user.name} (@${b.user.username})` : "—",
+      bookedForName:
+        b.forUserScope === "EXTERNAL"
+          ? `${b.forExternalName ?? "External user"} (External)`
+          : b.forUser
+            ? `${b.forUser.name} (@${b.forUser.username}) (Institute)`
+            : null,
+      forUserScope: b.forUserScope ?? null,
+      bookedBy:
+        b.forUserScope === "EXTERNAL"
+          ? `${b.forExternalName ?? "External user"} (External)`
+          : b.forUser
+            ? `${b.forUser.name} (@${b.forUser.username})`
+            : b.user
+              ? `${b.user.name} (@${b.user.username})`
+              : "—",
       decidedBy: b.decidedBy ? `${b.decidedBy.name} (@${b.decidedBy.username})` : null,
       decisionNote: b.decisionNote,
     }));

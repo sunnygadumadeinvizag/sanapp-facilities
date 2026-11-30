@@ -216,9 +216,13 @@ model Booking {
   // The user who made the booking.
   userId     String
   user       AppUser       @relation("Booker", fields: [userId], references: [id], onDelete: Cascade)
-  // For ON_BEHALF bookings: the user the slot is blocked FOR (null for SELF/LONG).
-  forUserId  String?
-  forUser    AppUser?      @relation("ForUser", fields: [forUserId], references: [id], onDelete: SetNull)
+  // For ON_BEHALF bookings: the user the slot is blocked FOR (null for SELF/LONG or EXTERNAL).
+  forUserId       String?
+  forUser         AppUser?      @relation("ForUser", fields: [forUserId], references: [id], onDelete: SetNull)
+  // "INSTITUTE" | "EXTERNAL" (null for SELF/LONG)
+  forUserScope    String?
+  // Manual name entered when blocking for an external / non-registry user
+  forExternalName String?
   type       BookingType   @default(SELF)
   status     BookingStatus @default(CONFIRMED)
   // Slot — IST. date is the START day and endDate the END day (both plain

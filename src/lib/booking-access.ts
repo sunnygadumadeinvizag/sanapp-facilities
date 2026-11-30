@@ -19,9 +19,9 @@ export function evaluateFacilityBookingAccess(
   if (user.isAdmin) {
     return {
       isDeniedBooking: false,
-      isNoBlockForOthers: false,
+      isNoBlockForOthers: facility.noBlockForOthers,
       eligible: true,
-      mayBlockForOthers: true,
+      mayBlockForOthers: !facility.noBlockForOthers,
     };
   }
   const uname = user.username.trim().toLowerCase();
@@ -31,13 +31,10 @@ export function evaluateFacilityBookingAccess(
     facility.blockedUsernames.some((u) => u.toLowerCase() === uname) ||
     (role !== null && facility.blockedRoles.includes(role));
 
-  const hasScopedNoBlock =
-    facility.noBlockForOthersRoles.length > 0 || facility.noBlockForOthersUsernames.length > 0;
   const isNoBlockForOthers =
-    facility.noBlockForOthers &&
-    (!hasScopedNoBlock ||
-      facility.noBlockForOthersUsernames.some((u) => u.toLowerCase() === uname) ||
-      (role !== null && facility.noBlockForOthersRoles.includes(role)));
+    facility.noBlockForOthers ||
+    facility.noBlockForOthersUsernames.some((u) => u.toLowerCase() === uname) ||
+    (role !== null && facility.noBlockForOthersRoles.includes(role));
 
   const roleAllowed =
     facility.allowedRoles.length === 0 || (role !== null && facility.allowedRoles.includes(role));
