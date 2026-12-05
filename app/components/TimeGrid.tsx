@@ -26,6 +26,7 @@ import {
   Lock,
   Paperclip,
   ShieldCheck,
+  Trash2,
   User,
   Users,
 } from "lucide-react";
@@ -147,6 +148,7 @@ export function TimeGrid({
   onAutoAdvance,
   ignoreBookingId = null,
   onUpdateRange,
+  onRemoveRange,
   openMin = 0,
   closeMin = 1440,
   closedDays = [],
@@ -188,6 +190,8 @@ export function TimeGrid({
    * it, its top/bottom edge to resize). Return a message to reject the change.
    */
   onUpdateRange?: (index: number, range: RangeSelection) => string | null;
+  /** Remove a committed selection directly from the calendar overlay. */
+  onRemoveRange?: (index: number) => void;
   /** First bookable minute of a day (IST) — 0 means midnight. */
   openMin?: number;
   /** First NON-bookable minute of a day — 1440 means midnight. */
@@ -1301,6 +1305,7 @@ export function TimeGrid({
                 interactive={Boolean(onUpdateRange)}
                 dimmed={grab !== null && grab.index === i}
                 onGrab={startGrab}
+                onRemove={onRemoveRange ? () => onRemoveRange(i) : undefined}
               />
             ))}
 
@@ -1521,6 +1526,7 @@ function SelectionOverlay({
   interactive = false,
   dimmed = false,
   onGrab,
+  onRemove,
 }: {
   range: RangeSelection;
   days: string[];
@@ -1535,6 +1541,7 @@ function SelectionOverlay({
   /** True while this range is being dragged (the preview takes over). */
   dimmed?: boolean;
   onGrab?: (index: number, mode: "move" | "start" | "end", e: React.PointerEvent) => void;
+  onRemove?: () => void;
 }) {
   const frags = fragments(range, days);
   const totalDur = slotDurationMin(range.startDate, range.startMin, range.endDate, range.endMin);
@@ -1616,13 +1623,32 @@ function SelectionOverlay({
                 : {}),
             }}
           >
-            {/* Primary line: Time range and Duration */}
+            {/* Primary line: Time range, Duration, and optional Trash remove button */}
             <div className="flex items-center justify-between gap-1 w-full text-[10px] font-bold leading-tight pointer-events-none">
               <span className="truncate bg-black/40 px-1 py-0.5 rounded text-white shadow-xs">
                 {timeLabel}
               </span>
-              <span className="shrink-0 text-[9px] font-extrabold px-1 py-0.5 rounded bg-white text-primary shadow-xs">
-                {durDisplay}
+              <span className="flex items-center gap-1 shrink-0">
+                <span className="text-[9px] font-extrabold px-1 py-0.5 rounded bg-white text-primary shadow-xs">
+                  {durDisplay}
+                </span>
+                {solid && firstFragment && onRemove && (
+                  <button
+                    type="button"
+                    title="Remove this slot"
+                    aria-label="Remove this slot"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerMove={(e) => e.stopPropagation()}
+                    onPointerUp={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRemove();
+                    }}
+                    className="pointer-events-auto inline-flex h-4 w-4 items-center justify-center rounded bg-red-600 text-white shadow-xs hover:bg-red-700"
+                  >
+                    <Trash2 className="h-2.5 w-2.5" />
+                  </button>
+                )}
               </span>
             </div>
 

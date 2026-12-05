@@ -1252,6 +1252,10 @@ export function BookingClient({
                 if (!target) return null;
                 return updateRange(target.id, range);
               }}
+              onRemoveRange={(index) => {
+                const target = rangesRef.current[index];
+                if (target) removeRange(target.id);
+              }}
               onReject={rejectRange}
               nowMin={clock.nowMin}
               todayKey={clock.today}
